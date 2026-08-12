@@ -187,7 +187,7 @@ impl RegSpec {
     /// construct a `RegSpec` for qword reg `num`
     #[inline]
     pub const fn q(num: u8) -> RegSpec {
-        assert!(num < 16, "invalid x86 qword reg");
+        assert!(num < 32, "invalid x86 qword reg");
 
         RegSpec {
             num,
@@ -209,7 +209,7 @@ impl RegSpec {
     /// construct a `RegSpec` for dword reg `num`
     #[inline]
     pub const fn d(num: u8) -> RegSpec {
-        assert!(num < 16, "invalid x86 dword reg");
+        assert!(num < 32, "invalid x86 dword reg");
 
         RegSpec {
             num,
@@ -220,7 +220,7 @@ impl RegSpec {
     /// construct a `RegSpec` for word reg `num`
     #[inline]
     pub const fn w(num: u8) -> RegSpec {
-        assert!(num < 16, "invalid x86 word reg");
+        assert!(num < 32, "invalid x86 word reg");
 
         RegSpec {
             num,
@@ -231,7 +231,7 @@ impl RegSpec {
     /// construct a `RegSpec` for non-rex byte reg `num`
     #[inline]
     pub const fn rb(num: u8) -> RegSpec {
-        assert!(num < 16, "invalid x86 rex-byte reg");
+        assert!(num < 32, "invalid x86 rex-byte reg");
 
         let bank = if num < 4 {
             RegisterBank::B
@@ -287,6 +287,13 @@ impl RegSpec {
         r12 => 12, r13 => 13, r14 => 14, r15 => 15
     );
 
+    register!(Q,
+        r16 => 16, r17 => 17, r18 => 18, r19 => 19,
+        r20 => 20, r21 => 21, r22 => 22, r23 => 23,
+        r24 => 24, r25 => 25, r26 => 26, r27 => 27,
+        r28 => 28, r29 => 29, r30 => 30, r31 => 31
+    );
+
     register!(D,
         eax => 0, ecx => 1, edx => 2, ebx => 3,
         esp => 4, ebp => 5, esi => 6, edi => 7,
@@ -294,11 +301,25 @@ impl RegSpec {
         r12d => 12, r13d => 13, r14d => 14, r15d => 15
     );
 
+    register!(D,
+        r16d => 16, r17d => 17, r18d => 18, r19d => 19,
+        r20d => 20, r21d => 21, r22d => 22, r23d => 23,
+        r24d => 24, r25d => 25, r26d => 26, r27d => 27,
+        r28d => 28, r29d => 29, r30d => 30, r31d => 31
+    );
+
     register!(W,
         ax => 0, cx => 1, dx => 2, bx => 3,
         sp => 4, bp => 5, si => 6, di => 7,
         r8w => 8, r9w => 9, r10w => 10, r11w => 11,
         r12w => 12, r13w => 13, r14w => 14, r15w => 15
+    );
+
+    register!(W,
+        r16w => 16, r17w => 17, r18w => 18, r19w => 19,
+        r20w => 20, r21w => 21, r22w => 22, r23w => 23,
+        r24w => 24, r25w => 25, r26w => 26, r27w => 27,
+        r28w => 28, r29w => 29, r30w => 30, r31w => 31
     );
 
     register!(B,
@@ -310,6 +331,13 @@ impl RegSpec {
         spl => 4, bpl => 5, sil => 6, dil => 7,
         r8b => 8, r9b => 9, r10b => 10, r11b => 11,
         r12b => 12, r13b => 13, r14b => 14, r15b => 15
+    );
+
+    register!(rB,
+        r16b => 16, r17b => 17, r18b => 18, r19b => 19,
+        r20b => 20, r21b => 21, r22b => 22, r23b => 23,
+        r24b => 24, r25b => 25, r26b => 26, r27b => 27,
+        r28b => 28, r29b => 29, r30b => 30, r31b => 31
     );
 
     register!(CR,
@@ -953,15 +981,15 @@ const REGISTER_CLASS_NAMES: &[&'static str] = &[
 /// register class to describe its use as an implicit shift operand.
 pub mod register_class {
     use super::{RegisterBank, RegisterClass};
-    /// quadword registers: rax through r15
+    /// quadword registers: rax through r31
     pub const Q: RegisterClass = RegisterClass { kind: RegisterBank::Q };
-    /// doubleword registers: eax through r15d
+    /// doubleword registers: eax through r31d
     pub const D: RegisterClass = RegisterClass { kind: RegisterBank::D };
-    /// word registers: ax through r15w
+    /// word registers: ax through r31w
     pub const W: RegisterClass = RegisterClass { kind: RegisterBank::W };
     /// byte registers: al, cl, dl, bl, ah, ch, dh, bh.
     pub const B: RegisterClass = RegisterClass { kind: RegisterBank::B };
-    /// byte registers added in x86_64: spl through r15b.
+    /// byte registers added in x86_64 and APX: spl through r31b.
     pub const RB: RegisterClass = RegisterClass { kind: RegisterBank::rB };
     /// control registers cr0 through cr15.
     pub const CR: RegisterClass = RegisterClass { kind: RegisterBank::CR};
@@ -3425,16 +3453,43 @@ struct EvexData {
     bits: u8,
 }
 
+const REX2_PRESENT: u8 = 0x08;
+
 /// the prefixes on an instruction.
 ///
 /// `rep`, `repnz`, `lock`, and segment override prefixes are directly accessible here. `rex`,
-/// `vex`, and `evex` prefixes are available through their associated helpers.
+/// `rex2`, `vex`, and `evex` prefixes are available through their associated helpers.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct Prefixes {
     bits: u8,
     rex: PrefixRex,
     segment: Segment,
     evex_data: EvexData,
+}
+
+/// bits specified in an Intel APX REX2 prefix.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct PrefixRex2 {
+    bits: u8,
+}
+
+impl PrefixRex2 {
+    /// select legacy opcode map 0 or 1.
+    pub fn map(&self) -> u8 { self.bits >> 7 }
+    /// extend the ModRM `reg` field to registers 16 through 31.
+    pub fn r4(&self) -> bool { self.bits & 0x40 != 0 }
+    /// extend a SIB index to registers 16 through 31.
+    pub fn x4(&self) -> bool { self.bits & 0x20 != 0 }
+    /// extend a ModRM `r/m`, SIB base, or opcode register to registers 16 through 31.
+    pub fn b4(&self) -> bool { self.bits & 0x10 != 0 }
+    /// select a 64-bit operand size.
+    pub fn w(&self) -> bool { self.bits & 0x08 != 0 }
+    /// extend the ModRM `reg` field to registers 8 through 15.
+    pub fn r3(&self) -> bool { self.bits & 0x04 != 0 }
+    /// extend a SIB index to registers 8 through 15.
+    pub fn x3(&self) -> bool { self.bits & 0x02 != 0 }
+    /// extend a ModRM `r/m`, SIB base, or opcode register to registers 8 through 15.
+    pub fn b3(&self) -> bool { self.bits & 0x01 != 0 }
 }
 
 /// the `avx512`-related data from an [`evex`](https://en.wikipedia.org/wiki/EVEX_prefix) prefix.
@@ -3569,12 +3624,47 @@ impl Prefixes {
     fn rex_unchecked(&self) -> PrefixRex { self.rex }
     #[inline]
     pub fn rex(&self) -> Option<PrefixRex> {
+        if self.rex2().is_some() {
+            return None;
+        }
         let rex = self.rex_unchecked();
         if rex.present() {
             Some(rex)
         } else {
             None
         }
+    }
+    #[inline]
+    pub fn rex2(&self) -> Option<PrefixRex2> {
+        if self.bits & REX2_PRESENT != 0 {
+            Some(PrefixRex2 {
+                bits: (self.evex_data.bits & 0xf0) | (self.rex.bits & 0x0f),
+            })
+        } else {
+            None
+        }
+    }
+    #[inline]
+    fn rex2_from(&mut self, bits: u8) {
+        self.rex.bits = 0x40 | (bits & 0x0f);
+        self.evex_data.bits = bits & 0xf0;
+        self.bits |= REX2_PRESENT;
+    }
+    #[inline]
+    fn rex2_map(&self) -> u8 {
+        self.rex2().map_or(0, |rex2| rex2.map())
+    }
+    #[inline]
+    fn rex2_r4_bit(&self) -> u8 {
+        self.rex2().map_or(0, |rex2| if rex2.r4() { 0b1_0000 } else { 0 })
+    }
+    #[inline]
+    fn rex2_x4_bit(&self) -> u8 {
+        self.rex2().map_or(0, |rex2| if rex2.x4() { 0b1_0000 } else { 0 })
+    }
+    #[inline]
+    fn rex2_b4_bit(&self) -> u8 {
+        self.rex2().map_or(0, |rex2| if rex2.b4() { 0b1_0000 } else { 0 })
     }
     #[inline]
     fn vex_unchecked(&self) -> PrefixVex { PrefixVex { bits: self.rex.bits } }
@@ -3602,6 +3692,9 @@ impl Prefixes {
     fn evex_unchecked(&self) -> PrefixEvex { PrefixEvex { vex: PrefixVex { bits: self.rex.bits }, evex_data: self.evex_data } }
     #[inline]
     pub fn evex(&self) -> Option<PrefixEvex> {
+        if self.rex2().is_some() {
+            return None;
+        }
         let evex = self.evex_unchecked();
         if evex.present() {
             Some(evex)
@@ -4696,7 +4789,7 @@ const OPCODES: [OpcodeRecord; 256] = [
     OpcodeRecord::new(Interpretation::Instruction(Opcode::Invalid), OperandCode::ModRM_0xd2_Eb_CL),
     OpcodeRecord::new(Interpretation::Instruction(Opcode::Invalid), OperandCode::ModRM_0xd3_Ev_CL),
     OpcodeRecord::new(Interpretation::Instruction(Opcode::Invalid), OperandCode::Nothing),
-    OpcodeRecord::new(Interpretation::Instruction(Opcode::Invalid), OperandCode::Nothing),
+    OpcodeRecord::new(Interpretation::Prefix, OperandCode::Nothing),
     OpcodeRecord::new(Interpretation::Instruction(Opcode::Invalid), OperandCode::Nothing),
     // XLAT
     OpcodeRecord::new(Interpretation::Instruction(Opcode::XLAT), OperandCode::Nothing),
@@ -4826,6 +4919,7 @@ fn read_modrm_reg<
     S: DescriptionSink<FieldDescription>,
 >(instr: &mut Instruction, words: &mut T, modrm: u8, reg_bank: RegisterBank, sink: &mut S) -> Result<OperandSpec, DecodeError> {
     instr.regs[1] = RegSpec::from_parts(modrm & 7, instr.prefixes.rex_unchecked().b(), reg_bank);
+    instr.regs[1].num |= instr.prefixes.rex2_b4_bit();
     sink.record(
         words.offset() as u32 * 8 - 8,
         words.offset() as u32 * 8 - 6,
@@ -4898,11 +4992,13 @@ fn read_sib<
     if instr.prefixes.rex_unchecked().b() {
         r |= 0b1000;
     }
+    r |= instr.prefixes.rex2_b4_bit();
     instr.regs[1].num = r | (sibbyte & 7);
     let mut r = 0;
     if instr.prefixes.rex_unchecked().x() {
         r = 0b1000;
     }
+    r |= instr.prefixes.rex2_x4_bit();
     instr.regs[2].num = r | ((sibbyte >> 3) & 7);
 
     let scale = 1u8 << (sibbyte >> 6);
@@ -5099,6 +5195,7 @@ fn read_M<
         if instr.prefixes.rex_unchecked().b() {
             instr.regs[1].num |= 0b1000;
         }
+        instr.regs[1].num |= instr.prefixes.rex2_b4_bit();
         sink.record(
             modrm_start,
             modrm_start + 2,
@@ -5470,7 +5567,35 @@ fn read_with_annotations<
         let prefixes = &mut instruction.prefixes;
         let record = loop {
             let mut record = next_rec;
-            if nextb >= 0x40 && nextb < 0x50 {
+            if nextb == 0xd5 {
+                if !decoder.apx() || prefixes.rex_unchecked().present() {
+                    return Err(DecodeError::InvalidOpcode);
+                }
+                let rex2_start = words.offset() as u32 * 8 - 8;
+                let payload = words.next().ok().ok_or(DecodeError::ExhaustedInput)?;
+                prefixes.rex2_from(payload);
+                sink.record(
+                    rex2_start,
+                    rex2_start + 15,
+                    InnerDescription::Misc("APX REX2 prefix").with_id(rex2_start),
+                );
+                let opcode = words.next().ok().ok_or(DecodeError::ExhaustedInput)?;
+                if rex2_opcode_is_reserved(prefixes.rex2_map(), opcode) {
+                    return Err(DecodeError::InvalidOpcode);
+                }
+                record = if prefixes.rex2_map() == 0 {
+                    OPCODES[opcode as usize]
+                } else {
+                    self.read_0f_opcode(opcode, prefixes)
+                };
+                if !matches!(record.interp(), Interpretation::Instruction(_)) {
+                    return Err(DecodeError::InvalidOpcode);
+                }
+                self.rb_size = RegisterBank::rB;
+                if prefixes.rex_unchecked().w() {
+                    self.vqp_size = RegisterBank::Q;
+                }
+            } else if nextb >= 0x40 && nextb < 0x50 {
                 disasm_stats::prefix_rex();
                 let b = nextb;
                 sink.record((words.offset() - 1) as u32 * 8, (words.offset() - 1) as u32 * 8 + 7, FieldDescription {
@@ -5604,6 +5729,10 @@ fn read_with_annotations<
 
     self.read_operands(decoder, words, instruction, record, sink)?;
 
+    if instruction.prefixes.rex2().is_some() && XSAVE.contains(&instruction.opcode) {
+        return Err(DecodeError::InvalidOpcode);
+    }
+
     if self.check_lock {
         disasm_stats::check_lock();
         if !instruction.opcode.can_lock() || !instruction.operands[0].is_memory() {
@@ -5703,7 +5832,9 @@ fn read_operands<
         let modrm = read_modrm(words)?;
         let rrr = (modrm >> 3) & 7;
         self.rrr = rrr;
-        let num = rrr + if instruction.prefixes.rex_unchecked().r() { 0b1000 } else { 0 };
+        let num = rrr
+            + if instruction.prefixes.rex_unchecked().r() { 0b1000 } else { 0 }
+            + instruction.prefixes.rex2_r4_bit();
         instruction.regs[0].num = num;
 
         // cool! we can precompute width and know we need to read_E.
@@ -5798,7 +5929,9 @@ fn read_operands<
         let modrm = read_modrm(words)?;
         let rrr = (modrm >> 3) & 7;
         self.rrr = rrr;
-        let num = rrr + if instruction.prefixes.rex_unchecked().r() { 0b1000 } else { 0 };
+        let num = rrr
+            + if instruction.prefixes.rex_unchecked().r() { 0b1000 } else { 0 }
+            + instruction.prefixes.rex2_r4_bit();
         instruction.regs[0].num = num;
 
         // cool! we can precompute width and know we need to read_E.
@@ -5871,6 +6004,7 @@ fn read_operands<
                 let bank = bank_from_prefixes_64(size_code, instruction.prefixes);
                 instruction.regs[0] =
                     RegSpec::from_parts(reg, instruction.prefixes.rex_unchecked().b(), bank);
+                instruction.regs[0].num |= instruction.prefixes.rex2_b4_bit();
                 instruction.mem_size = 8;
                 sink.record(
                     opcode_start + 0,
@@ -5892,7 +6026,10 @@ fn read_operands<
                 // Zv_AX
                 // in 64-bit mode, rex.b is able to make "nop" into an `xchg`, as in `4190`
                 // aka `xchg eax, r8d.
-                if reg == 0 && !instruction.prefixes.rex_unchecked().b() {
+                if reg == 0
+                    && !instruction.prefixes.rex_unchecked().b()
+                    && instruction.prefixes.rex2_b4_bit() == 0
+                {
                     instruction.opcode = Opcode::NOP;
                     instruction.operand_count = 0;
                     return Ok(());
@@ -5904,6 +6041,7 @@ fn read_operands<
                 instruction.operands[1] = OperandSpec::RegMMM;
                 instruction.regs[1] =
                     RegSpec::from_parts(reg, instruction.prefixes.rex_unchecked().b(), bank);
+                instruction.regs[1].num |= instruction.prefixes.rex2_b4_bit();
                 sink.record(
                     opcode_start,
                     opcode_start + 2,
@@ -5944,7 +6082,9 @@ fn read_operands<
             }
             2 => {
                 // these are Zb_Ib_R
-                let num = reg + if instruction.prefixes.rex_unchecked().b() { 0b1000 } else { 0 };
+                let num = reg
+                    + if instruction.prefixes.rex_unchecked().b() { 0b1000 } else { 0 }
+                    + instruction.prefixes.rex2_b4_bit();
                 let bank = if num < 4 {
                     RegisterBank::B
                 } else {
@@ -5980,6 +6120,7 @@ fn read_operands<
                 if instruction.prefixes.rex_unchecked().w() {
                     instruction.regs[0] =
                         RegSpec::from_parts(reg, instruction.prefixes.rex_unchecked().b(), RegisterBank::Q);
+                    instruction.regs[0].num |= instruction.prefixes.rex2_b4_bit();
                     instruction.imm = read_num(words, 8)? as u64;
                     instruction.operands[1] = OperandSpec::ImmI64;
                     let width = 8;
@@ -5992,6 +6133,7 @@ fn read_operands<
                 } else if instruction.prefixes.operand_size() {
                     instruction.regs[0] =
                         RegSpec::from_parts(reg, instruction.prefixes.rex_unchecked().b(), RegisterBank::W);
+                    instruction.regs[0].num |= instruction.prefixes.rex2_b4_bit();
                     instruction.imm = read_num(words, 2)? as u16 as u64;
                     instruction.operands[1] = OperandSpec::ImmI16;
                     let width = 2;
@@ -6004,6 +6146,7 @@ fn read_operands<
                 } else {
                     instruction.regs[0] =
                         RegSpec::from_parts(reg, instruction.prefixes.rex_unchecked().b(), RegisterBank::D);
+                    instruction.regs[0].num |= instruction.prefixes.rex2_b4_bit();
                     instruction.imm = read_num(words, 4)? as u32 as u64;
                     instruction.operands[1] = OperandSpec::ImmI32;
                     let width = 4;
@@ -8728,7 +8871,9 @@ fn read_operands<
                             instruction.opcode = Opcode::UMWAIT;
                             instruction.regs[0] = RegSpec {
                                 bank: RegisterBank::D,
-                                num: m + if instruction.prefixes.rex_unchecked().b() { 0b1000 } else { 0 },
+                                num: m
+                                    + if instruction.prefixes.rex_unchecked().b() { 0b1000 } else { 0 }
+                                    + instruction.prefixes.rex2_b4_bit(),
                             };
                             instruction.operands[0] = OperandSpec::RegRRR;
                             instruction.operand_count = 1;
@@ -8771,6 +8916,7 @@ fn read_operands<
                                 RegisterBank::D
                             };
                             instruction.regs[1] = RegSpec::from_parts(m, instruction.prefixes.rex_unchecked().b(), opwidth);
+                            instruction.regs[1].num |= instruction.prefixes.rex2_b4_bit();
                             instruction.operands[0] = OperandSpec::RegMMM;
                             instruction.operand_count = 1;
                         }
@@ -8782,6 +8928,7 @@ fn read_operands<
                                 RegisterBank::D
                             };
                             instruction.regs[1] = RegSpec::from_parts(m, instruction.prefixes.rex_unchecked().b(), opwidth);
+                            instruction.regs[1].num |= instruction.prefixes.rex2_b4_bit();
                             instruction.operands[0] = OperandSpec::RegMMM;
                             instruction.operand_count = 1;
 
@@ -8794,6 +8941,7 @@ fn read_operands<
                                 RegisterBank::D
                             };
                             instruction.regs[1] = RegSpec::from_parts(m, instruction.prefixes.rex_unchecked().b(), opwidth);
+                            instruction.regs[1].num |= instruction.prefixes.rex2_b4_bit();
                             instruction.operands[0] = OperandSpec::RegMMM;
                             instruction.operand_count = 1;
                         }
@@ -8805,6 +8953,7 @@ fn read_operands<
                                 RegisterBank::D
                             };
                             instruction.regs[1] = RegSpec::from_parts(m, instruction.prefixes.rex_unchecked().b(), opwidth);
+                            instruction.regs[1].num |= instruction.prefixes.rex2_b4_bit();
                             instruction.operands[0] = OperandSpec::RegMMM;
                             instruction.operand_count = 1;
                         }
@@ -8815,14 +8964,15 @@ fn read_operands<
                             } else {
                                 RegisterBank::D
                             };
-                            // incssp register is extended by rex.b????
                             instruction.regs[1] = RegSpec::from_parts(m, instruction.prefixes.rex_unchecked().b(), opwidth);
+                            instruction.regs[1].num |= instruction.prefixes.rex2_b4_bit();
                             instruction.operands[0] = OperandSpec::RegMMM;
                             instruction.operand_count = 1;
                         }
                         6 => {
                             instruction.opcode = Opcode::UMONITOR;
-                            instruction.regs[1] = RegSpec::from_parts(m, instruction.prefixes.rex_unchecked().x(), RegisterBank::Q);
+                            instruction.regs[1] = RegSpec::from_parts(m, instruction.prefixes.rex_unchecked().b(), RegisterBank::Q);
+                            instruction.regs[1].num |= instruction.prefixes.rex2_b4_bit();
                             instruction.operands[0] = OperandSpec::RegMMM;
                             instruction.operand_count = 1;
                         }
@@ -8946,6 +9096,7 @@ fn read_operands<
             if instruction.prefixes.rex_unchecked().b() {
                 m += 0b1000;
             }
+            m += instruction.prefixes.rex2_b4_bit();
 
             let bank = match op {
                 OperandCase::Rq_Cq_0 |
@@ -9953,6 +10104,15 @@ fn read_imm_signed<T: Reader<Address<Arch>, Word<Arch>>>(bytes: &mut T, num_widt
 #[inline]
 fn read_imm_unsigned<T: Reader<Address<Arch>, Word<Arch>>>(bytes: &mut T, width: u8) -> Result<u64, DecodeError> {
     read_num(bytes, width)
+}
+
+#[inline]
+fn rex2_opcode_is_reserved(map: u8, opcode: u8) -> bool {
+    match map {
+        0 => matches!(opcode >> 4, 0x4 | 0x7 | 0xa | 0xe),
+        1 => matches!(opcode >> 4, 0x3 | 0x8),
+        _ => true,
+    }
 }
 
 #[inline]

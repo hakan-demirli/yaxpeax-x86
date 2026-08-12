@@ -209,6 +209,7 @@ enum FeatureSet {
     AVX_AESNI,
     AVX_F16C,
     AVX2,
+    APX,
     VMX,
     Popcnt,
 }
@@ -285,6 +286,9 @@ impl FeatureSet {
             }
             FeatureSet::AVX2 => {
                 InstDecoder::minimal().with_avx().with_avx2()
+            }
+            FeatureSet::APX => {
+                InstDecoder::minimal().with_apx()
             }
             FeatureSet::VMX => {
                 InstDecoder::minimal().with_vmx()
@@ -2150,6 +2154,7 @@ mod misc {
         testcase!(&[0x66, 0x0f, 0xae, 0x37], "clwb zmmword [rdi]"),
         testcase!(&[0x66, 0x0f, 0xae, 0xf7], "tpause edi"),
         testcase!(&[0xf3, 0x0f, 0xae, 0xf1], "umonitor rcx"),
+        testcase!(&[0xf3, 0x41, 0x0f, 0xae, 0xf7], "umonitor r15"),
         testcase!(&[0xf2, 0x0f, 0xae, 0xf1], "umwait ecx"),
         testcase!(&[0xf2, 0x4f, 0x0f, 0xae, 0xf1], "umwait r9d"),
         testcase!(&[0x66, 0x0f, 0x38, 0x80, 0x2f], "invept rbp, xmmword [rdi]"),
@@ -3501,6 +3506,100 @@ mod prefixed_0f {
     }
 }
 
+mod apx_rex2 {
+    use crate::long_mode::{TestCase, run_test};
+
+    const CASES: &'static [TestCase] = &[
+        testcase!(features { APX: true } &[0xd5, 0x50, 0x89, 0xc1], "mov r17d, r16d"),
+        testcase!(features { APX: true } &[0xd5, 0x51, 0x88, 0xc7], "mov r31b, r16b"),
+        testcase!(features { APX: true } &[0x66, 0xd5, 0x54, 0x01, 0xf8], "add r16w, r31w"),
+        testcase!(features { APX: true } &[0xd5, 0x78, 0x8b, 0x14, 0x88], "mov r18, qword [r16 + r17 * 4]"),
+        testcase!(features { APX: true } &[0xd5, 0x18, 0x8b, 0x04, 0x24], "mov rax, qword [r20]"),
+        testcase!(features { APX: true } &[0xd5, 0x18, 0x8b, 0x45, 0x00], "mov rax, qword [r21]"),
+        testcase!(features { APX: true } &[0xd5, 0x28, 0x8b, 0x04, 0x25, 0x00, 0x00, 0x00, 0x00], "mov rax, qword [r20 * 1]"),
+        testcase!(features { APX: true } &[0xd5, 0x11, 0x57], "push r31"),
+        testcase!(features { APX: true } &[0xd5, 0x11, 0x58], "pop r24"),
+        testcase!(features { APX: true } &[0xd5, 0x99, 0xc8], "bswap r24"),
+        testcase!(features { APX: true } &[0xd5, 0xd1, 0xb6, 0xc7], "movzx r16d, r31b"),
+        testcase!(features { APX: true } &[0xd5, 0xd9, 0xc1, 0xc7], "xadd r31, r16"),
+        testcase!(features { APX: true } &[0xd5, 0xd9, 0xb1, 0xc7], "cmpxchg r31, r16"),
+        testcase!(features { APX: true } &[0xd5, 0xdc, 0xaf, 0xf8], "imul r31, r16"),
+        testcase!(features { APX: true } &[0xd5, 0x7e, 0x8d, 0x04, 0xf8], "lea r24, qword [r16 + r31 * 8]"),
+        testcase!(features { APX: true } &[0xd5, 0xd9, 0xa3, 0xc7], "bt r31, r16"),
+        testcase!(features { APX: true } &[0xd5, 0xdc, 0x44, 0xf8], "cmovz r31, r16"),
+        testcase!(features { APX: true } &[0xd5, 0x91, 0x95, 0xc7], "setnz r31b"),
+        testcase!(features { APX: true } &[0xd5, 0x10, 0xff, 0xd0], "call r16"),
+        testcase!(features { APX: true } &[0xd5, 0x11, 0xff, 0xe7], "jmp r31"),
+        testcase!(features { APX: true } &[0xd5, 0x18, 0x90], "xchg rax, r16"),
+        testcase!(features { APX: true } &[0xd5, 0x90, 0x20, 0xc0], "mov r16, cr0"),
+        testcase!(features { APX: true } &[0xd5, 0x90, 0x22, 0xc0], "mov cr0, r16"),
+        testcase!(features { APX: true } &[0xd5, 0x90, 0x21, 0xc0], "mov r16, dr0"),
+        testcase!(features { APX: true } &[0xd5, 0x90, 0x23, 0xc0], "mov dr0, r16"),
+        testcase!(features { APX: true } &[0xf3, 0xd5, 0x98, 0xae, 0xc0], "rdfsbase r16"),
+        testcase!(features { APX: true } &[0xf3, 0xd5, 0x99, 0xae, 0xcf], "rdgsbase r31"),
+        testcase!(features { APX: true } &[0xf3, 0xd5, 0x98, 0xae, 0xd0], "wrfsbase r16"),
+        testcase!(features { APX: true } &[0xf3, 0xd5, 0x99, 0xae, 0xdf], "wrgsbase r31"),
+        testcase!(features { APX: true } &[0xf3, 0xd5, 0x98, 0xae, 0xe8], "incssp r16"),
+        testcase!(features { APX: true } &[0xf3, 0xd5, 0x91, 0xae, 0xf7], "umonitor r31"),
+        testcase!(features { APX: true } &[0xf2, 0xd5, 0x90, 0xae, 0xf0], "umwait r16d"),
+        testcase!(features { APX: true } &[0xf3, 0xd5, 0xc8, 0x2c, 0xc0], "cvttss2si r16, xmm0"),
+        testcase!(features { APX: true } &[0xf3, 0xd5, 0x98, 0x2a, 0xc0], "cvtsi2ss xmm0, r16"),
+        testcase!(features { APX: true } &[0xd5, 0xc0, 0x50, 0xc0], "movmskps r16d, xmm0"),
+        testcase!(features { APX: true } &[0xd5, 0x00, 0x89, 0xc0], "mov eax, eax"),
+        testcase!(features { APX: true } &[0xd5, 0x80, 0xb6, 0xc0], "movzx eax, al"),
+        testcase!(invalid: features { APX: false } &[0xd5, 0x00, 0x40]),
+        testcase!(invalid: features { APX: false } &[0xd5, 0x00, 0x70]),
+        testcase!(invalid: features { APX: false } &[0xd5, 0x80, 0x80]),
+        testcase!(invalid: features { APX: false } &[0xd5, 0x80, 0x01, 0xd0]),
+        testcase!(invalid: features { APX: false } &[0xd5, 0x80, 0x01, 0xd1]),
+        testcase!(invalid: features { APX: false } &[0xd5, 0x80, 0xae, 0x20]),
+        testcase!(invalid: features { APX: false } &[0x48, 0xd5, 0x00, 0x89, 0xc0]),
+        testcase!(invalid: features { APX: false } &[0xd5, 0x00, 0x66, 0x89, 0xc0]),
+        testcase!(invalid: features { APX: false } &[0xd5, 0x00, 0x0f, 0x89, 0xc0]),
+        testcase!(invalid: features { APX: false } &[0xd5, 0x00, 0xd5, 0x00, 0x89, 0xc0]),
+    ];
+
+    #[test]
+    fn test() {
+        run_test(&CASES);
+    }
+
+    #[test]
+    fn exposes_rex2_fields() {
+        let inst = yaxpeax_x86::long_mode::InstDecoder::minimal()
+            .with_apx()
+            .decode_slice(&[0xd5, 0xf7, 0xb6, 0xc0])
+            .expect("decode REX2-prefixed movzx");
+        let rex2 = inst.prefixes.rex2().expect("REX2 prefix");
+        assert_eq!(rex2.map(), 1);
+        assert!(rex2.r4());
+        assert!(rex2.x4());
+        assert!(rex2.b4());
+        assert!(!rex2.w());
+        assert!(rex2.r3());
+        assert!(rex2.x3());
+        assert!(rex2.b3());
+        assert!(inst.prefixes.rex().is_none());
+        assert!(inst.prefixes.vex().is_none());
+        assert!(inst.prefixes.evex().is_none());
+    }
+
+    #[test]
+    fn decoder_reuse_clears_rex2() {
+        use yaxpeax_arch::Decoder;
+
+        let decoder = yaxpeax_x86::long_mode::InstDecoder::minimal().with_apx();
+        let mut inst = yaxpeax_x86::long_mode::Instruction::invalid();
+        let mut apx = yaxpeax_arch::U8Reader::new(&[0xd5, 0x50, 0x89, 0xc1]);
+        decoder.decode_into(&mut inst, &mut apx).expect("decode APX mov");
+        assert!(inst.prefixes.rex2().is_some());
+
+        let mut legacy = yaxpeax_arch::U8Reader::new(&[0x89, 0xc1]);
+        decoder.decode_into(&mut inst, &mut legacy).expect("decode legacy mov");
+        assert!(inst.prefixes.rex2().is_none());
+    }
+}
+
 mod prefixed_660f {
     use crate::long_mode::{TestCase, run_test};
 
@@ -4733,19 +4832,19 @@ mod reg_specs {
     #[test]
     #[should_panic]
     fn invalid_qword_reg_panics() {
-        RegSpec::q(16);
+        RegSpec::q(32);
     }
 
     #[test]
     #[should_panic]
     fn invalid_dword_reg_panics() {
-        RegSpec::d(16);
+        RegSpec::d(32);
     }
 
     #[test]
     #[should_panic]
     fn invalid_word_reg_panics() {
-        RegSpec::w(16);
+        RegSpec::w(32);
     }
 
     #[test]
@@ -4757,7 +4856,7 @@ mod reg_specs {
     #[test]
     #[should_panic]
     fn invalid_rex_byte_reg_panics() {
-        RegSpec::rb(16);
+        RegSpec::rb(32);
     }
 
     #[test]

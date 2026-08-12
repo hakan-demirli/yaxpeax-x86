@@ -42,6 +42,17 @@ trait DisplaySinkExt {
             }
             i += 1;
         }
+        let mut bank = 0;
+        while bank < EGPR_NAMES.len() {
+            let mut reg = 0;
+            while reg < EGPR_NAMES[bank].len() {
+                if EGPR_NAMES[bank][reg].len() >= 8 {
+                    panic!("register name too long");
+                }
+                reg += 1;
+            }
+            bank += 1;
+        }
     };
 
     // `write_mem_size_label` depends on all memory size labels being less than 8 bytes long. check
@@ -278,7 +289,36 @@ const REG_NAMES: &[&'static str] = &[
     "rflags", "BUG", "BUG", "BUG", "BUG", "BUG", "BUG", "BUG",
 ];
 
+const EGPR_NAMES: [[&str; 16]; 4] = [
+    [
+        "r16", "r17", "r18", "r19", "r20", "r21", "r22", "r23",
+        "r24", "r25", "r26", "r27", "r28", "r29", "r30", "r31",
+    ],
+    [
+        "r16d", "r17d", "r18d", "r19d", "r20d", "r21d", "r22d", "r23d",
+        "r24d", "r25d", "r26d", "r27d", "r28d", "r29d", "r30d", "r31d",
+    ],
+    [
+        "r16w", "r17w", "r18w", "r19w", "r20w", "r21w", "r22w", "r23w",
+        "r24w", "r25w", "r26w", "r27w", "r28w", "r29w", "r30w", "r31w",
+    ],
+    [
+        "r16b", "r17b", "r18b", "r19b", "r20b", "r21b", "r22b", "r23b",
+        "r24b", "r25b", "r26b", "r27b", "r28b", "r29b", "r30b", "r31b",
+    ],
+];
+
 pub(crate) fn regspec_label(spec: &RegSpec) -> &'static str {
+    let egpr_bank = match spec.bank {
+        super::RegisterBank::Q => Some(0),
+        super::RegisterBank::D => Some(1),
+        super::RegisterBank::W => Some(2),
+        super::RegisterBank::rB => Some(3),
+        _ => None,
+    };
+    if let (Some(bank), 16..=31) = (egpr_bank, spec.num) {
+        return EGPR_NAMES[bank][(spec.num - 16) as usize];
+    }
     unsafe { REG_NAMES.get_kinda_unchecked((spec.num as u16 + ((spec.bank as u16) << 3)) as usize) }
 }
 

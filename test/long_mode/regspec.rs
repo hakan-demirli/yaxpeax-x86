@@ -20,6 +20,10 @@ fn test_labels() {
     assert_eq!(RegSpec::rbp().name(), "rbp");
     assert_eq!(RegSpec::gs().name(), "gs");
     assert_eq!(RegSpec::al().name(), "al");
+    assert_eq!(RegSpec::r16().name(), "r16");
+    assert_eq!(RegSpec::r31d().name(), "r31d");
+    assert_eq!(RegSpec::r24w().name(), "r24w");
+    assert_eq!(RegSpec::r20b().name(), "r20b");
 }
 
 #[cfg(feature="fmt")]
