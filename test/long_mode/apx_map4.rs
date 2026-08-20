@@ -1,4 +1,4 @@
-use yaxpeax_x86::long_mode::{InstDecoder, Opcode, Operand, RegSpec};
+use yaxpeax_x86::long_mode::{ConditionCode, InstDecoder, Opcode, Operand, RegSpec};
 
 fn decode(bytes: &[u8]) -> yaxpeax_x86::long_mode::Instruction {
     InstDecoder::minimal().with_apx().decode_slice(bytes).unwrap()
@@ -176,6 +176,138 @@ fn ordinary_evex_bits_are_not_apx_metadata() {
 
     assert!(!inst.nd());
     assert!(!inst.nf());
+    assert_eq!(inst.apx_cc(), 0);
+    assert_eq!(inst.apx_dfv(), 0);
+}
+
+#[test]
+fn cfcmov_conditions_nd_nf_and_widths() {
+    let legacy = decode(&[0x62, 0xf4, 0xfc, 0x08, 0x44, 0xd8]);
+    assert_eq!(legacy.opcode(), Opcode::CFCMOVZ);
+    assert_eq!(legacy.apx_cc(), 4);
+    assert!(legacy.opcode().is_cmovcc());
+    assert_eq!(legacy.opcode().condition(), Some(ConditionCode::Z));
+    assert_regs(&legacy, &[RegSpec::rbx(), RegSpec::rax()]);
+
+    let reverse = decode(&[0x62, 0xf4, 0xfc, 0x0c, 0x42, 0xd8]);
+    assert_eq!(reverse.opcode(), Opcode::CFCMOVB);
+    assert!(reverse.nf());
+    assert_regs(&reverse, &[RegSpec::rax(), RegSpec::rbx()]);
+
+    let ndd = decode(&[0x62, 0xf4, 0xbc, 0x18, 0x4f, 0xc3]);
+    assert_eq!(ndd.opcode(), Opcode::CFCMOVG);
+    assert_eq!(ndd.apx_cc(), 15);
+    assert_regs(&ndd, &[RegSpec::r8(), RegSpec::rax(), RegSpec::rbx()]);
+
+    assert_regs(&decode(&[0x62, 0xf4, 0x7d, 0x08, 0x40, 0xc3]),
+                &[RegSpec::ax(), RegSpec::bx()]);
+    assert_regs(&decode(&[0x62, 0xf4, 0x7c, 0x08, 0x40, 0xc3]),
+                &[RegSpec::eax(), RegSpec::ebx()]);
+
+    let memory = decode(&[0x62, 0xfc, 0xf8, 0x18, 0x42, 0x44, 0x91, 0x20]);
+    assert_eq!(memory.operand(2), Operand::MemBaseIndexScaleDisp {
+        base: RegSpec::r17(), index: RegSpec::r18(), scale: 4, disp: 0x20,
+    });
+}
+
+#[test]
+fn setzu_is_byte_only_and_supports_egpr_memory() {
+    let register = decode(&[0x62, 0xf4, 0x7f, 0x18, 0x45, 0xc3]);
+    assert_eq!(register.opcode(), Opcode::SETZUNZ);
+    assert_eq!(register.apx_cc(), 5);
+    assert!(register.opcode().is_setcc());
+    assert_eq!(register.opcode().condition(), Some(ConditionCode::NZ));
+    assert_eq!(reg_num(register.operand(0)), 3);
+    match register.operand(0) {
+        Operand::Register { reg } => assert_eq!(reg.width(), 1),
+        other => panic!("expected register, got {:?}", other),
+    }
+    assert_eq!(register.to_string(), "setzunz bl");
+
+    let memory = decode(&[0x62, 0xfc, 0x7f, 0x18, 0x40, 0x00]);
+    assert_eq!(memory.opcode(), Opcode::SETZUO);
+    assert_eq!(memory.operand(0), Operand::MemDeref { base: RegSpec::r16() });
+    assert_eq!(memory.mem_size().and_then(|size| size.bytes_size()), Some(1));
+}
+
+#[test]
+fn ccmp_register_immediate_conditions_and_dfv() {
+    let register = decode(&[0x62, 0xf4, 0x9c, 0x00, 0x39, 0xd8]);
+    assert_eq!(register.opcode(), Opcode::CCMPO);
+    assert_eq!(register.apx_cc(), 0);
+    assert_eq!(register.apx_dfv(), 0b0011);
+    assert_regs(&register, &[RegSpec::rax(), RegSpec::rbx()]);
+
+    let reverse = decode(&[0x62, 0xf4, 0x9c, 0x08, 0x3b, 0xd8]);
+    assert_eq!(reverse.opcode(), Opcode::CCMPS);
+    assert_eq!(reverse.apx_cc(), 8);
+    assert_eq!(reverse.opcode().condition(), Some(ConditionCode::S));
+    assert_regs(&reverse, &[RegSpec::rbx(), RegSpec::rax()]);
+
+    let immediate = decode(&[0x62, 0xf4, 0x9c, 0x01, 0x83, 0xf8, 0xfb]);
+    assert_eq!(immediate.opcode(), Opcode::CCMPNO);
+    assert_eq!(immediate.apx_dfv(), 0b0011);
+    assert_eq!(immediate.operand(0), Operand::Register { reg: RegSpec::rax() });
+    assert_eq!(immediate.operand(1), Operand::ImmediateI8 { imm: -5 });
+
+    let byte = decode(&[0x62, 0xf4, 0x1c, 0x02, 0x38, 0xc3]);
+    assert_eq!(byte.opcode(), Opcode::CCMPB);
+    assert_eq!(byte.apx_dfv(), 0b0011);
+    assert_eq!(reg_num(byte.operand(0)), 3);
+    assert_eq!(reg_num(byte.operand(1)), 0);
+
+    let memory = decode(&[0x62, 0x6c, 0xe0, 0x00, 0x39, 0x44, 0x91, 0x20]);
+    assert_eq!(memory.operand(0), Operand::MemBaseIndexScaleDisp {
+        base: RegSpec::r17(), index: RegSpec::r18(), scale: 4, disp: 0x20,
+    });
+    assert_eq!(memory.operand(1), Operand::Register { reg: RegSpec::r24() });
+}
+
+#[test]
+fn ctest_widths_dfv_and_egpr_addressing() {
+    let qword = decode(&[0x62, 0xf4, 0xe4, 0x00, 0x85, 0xd8]);
+    assert_eq!(qword.opcode(), Opcode::CTESTO);
+    assert_eq!(qword.apx_dfv(), 0b1100);
+    assert_regs(&qword, &[RegSpec::rax(), RegSpec::rbx()]);
+
+    let word = decode(&[0x62, 0xf4, 0x65, 0x0f, 0x85, 0xd8]);
+    assert_eq!(word.opcode(), Opcode::CTESTG);
+    assert_regs(&word, &[RegSpec::ax(), RegSpec::bx()]);
+
+    let memory = decode(&[0x62, 0x6c, 0xe0, 0x00, 0x85, 0x44, 0x91, 0x20]);
+    assert_eq!(memory.operand(0), Operand::MemBaseIndexScaleDisp {
+        base: RegSpec::r17(), index: RegSpec::r18(), scale: 4, disp: 0x20,
+    });
+    assert_eq!(memory.operand(1), Operand::Register { reg: RegSpec::r24() });
+}
+
+#[test]
+fn conditional_reserved_fields_and_mode_gates() {
+    for bytes in [
+        &[0x62, 0xf4, 0xfc, 0x09, 0x40, 0xc0][..],
+        &[0x62, 0xf4, 0xfc, 0x88, 0x40, 0xc0][..],
+        &[0x62, 0xf4, 0xfc, 0x28, 0x40, 0xc0][..],
+        &[0x62, 0xf4, 0x7f, 0x1c, 0x40, 0xc0][..],
+        &[0x62, 0xf4, 0x7f, 0x08, 0x40, 0xc0][..],
+        &[0x62, 0xf4, 0xff, 0x18, 0x40, 0xc0][..],
+        &[0x62, 0xf4, 0x9c, 0x80, 0x39, 0xc0][..],
+        &[0x62, 0xf4, 0x9c, 0x20, 0x39, 0xc0][..],
+        &[0x62, 0xf4, 0x9c, 0x10, 0x83, 0xf8, 0x01][..],
+    ] {
+        assert!(InstDecoder::minimal().with_apx().decode_slice(bytes).is_err(), "{:02x?}", bytes);
+    }
+
+    let families = [
+        &[0x62, 0xf4, 0xfc, 0x08, 0x40, 0xc0][..],
+        &[0x62, 0xf4, 0x7f, 0x18, 0x40, 0xc0][..],
+        &[0x62, 0xf4, 0x9c, 0x00, 0x39, 0xc0][..],
+        &[0x62, 0xf4, 0xe4, 0x00, 0x85, 0xc0][..],
+    ];
+    for bytes in families {
+        assert!(InstDecoder::minimal().decode_slice(bytes).is_err());
+        assert!(yaxpeax_x86::protected_mode::InstDecoder::default().decode_slice(bytes).is_err());
+        assert!(yaxpeax_x86::real_mode::InstDecoder::default().decode_slice(bytes).is_err());
+    }
 }
 
 #[cfg(feature = "behavior")]
@@ -191,4 +323,19 @@ fn nf_behavior_suppresses_writes_but_preserves_carry_reads() {
 
     let promoted_imul = decode(&[0x62, 0xf4, 0xfc, 0x08, 0x6b, 0xc0, 0x64]);
     assert_eq!(promoted_imul.behavior().operand_access(0), Some(Access::Write));
+
+    let cfcmov = decode(&[0x62, 0xf4, 0xbc, 0x18, 0x42, 0xc3]);
+    assert_eq!(cfcmov.behavior().flags_access(), Some(Access::Read));
+    assert_eq!(cfcmov.behavior().operand_access(2), Some(Access::Read));
+
+    let setzu = decode(&[0x62, 0xf4, 0x7f, 0x18, 0x40, 0xc0]);
+    assert_eq!(setzu.behavior().flags_access(), Some(Access::Read));
+    assert_eq!(setzu.behavior().operand_access(0), Some(Access::Write));
+
+    let ccmp = decode(&[0x62, 0xf4, 0x9c, 0x00, 0x39, 0xd8]);
+    assert_eq!(ccmp.behavior().flags_access(), Some(Access::ReadWrite));
+    assert_eq!(ccmp.behavior().operand_access(0), Some(Access::Read));
+
+    let ctest = decode(&[0x62, 0xf4, 0xe4, 0x00, 0x85, 0xc0]);
+    assert_eq!(ctest.behavior().flags_access(), Some(Access::ReadWrite));
 }

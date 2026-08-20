@@ -2657,6 +2657,70 @@ pub enum Opcode {
     INC_NDD,
     DEC_NDD,
     IMUL_NDD,
+    CFCMOVO,
+    CFCMOVNO,
+    CFCMOVB,
+    CFCMOVNB,
+    CFCMOVZ,
+    CFCMOVNZ,
+    CFCMOVNA,
+    CFCMOVA,
+    CFCMOVS,
+    CFCMOVNS,
+    CFCMOVP,
+    CFCMOVNP,
+    CFCMOVL,
+    CFCMOVGE,
+    CFCMOVLE,
+    CFCMOVG,
+    SETZUO,
+    SETZUNO,
+    SETZUB,
+    SETZUNB,
+    SETZUZ,
+    SETZUNZ,
+    SETZUNA,
+    SETZUA,
+    SETZUS,
+    SETZUNS,
+    SETZUP,
+    SETZUNP,
+    SETZUL,
+    SETZUGE,
+    SETZULE,
+    SETZUG,
+    CCMPO,
+    CCMPNO,
+    CCMPB,
+    CCMPNB,
+    CCMPZ,
+    CCMPNZ,
+    CCMPNA,
+    CCMPA,
+    CCMPS,
+    CCMPNS,
+    CCMPP,
+    CCMPNP,
+    CCMPL,
+    CCMPGE,
+    CCMPLE,
+    CCMPG,
+    CTESTO,
+    CTESTNO,
+    CTESTB,
+    CTESTNB,
+    CTESTZ,
+    CTESTNZ,
+    CTESTNA,
+    CTESTA,
+    CTESTS,
+    CTESTNS,
+    CTESTP,
+    CTESTNP,
+    CTESTL,
+    CTESTGE,
+    CTESTLE,
+    CTESTG,
 }
 
 impl PartialEq for Instruction {
@@ -3028,7 +3092,11 @@ impl Opcode {
             Opcode::CMOVL |
             Opcode::CMOVGE |
             Opcode::CMOVG |
-            Opcode::CMOVLE => true,
+            Opcode::CMOVLE |
+            Opcode::CFCMOVO | Opcode::CFCMOVNO | Opcode::CFCMOVB | Opcode::CFCMOVNB |
+            Opcode::CFCMOVZ | Opcode::CFCMOVNZ | Opcode::CFCMOVNA | Opcode::CFCMOVA |
+            Opcode::CFCMOVS | Opcode::CFCMOVNS | Opcode::CFCMOVP | Opcode::CFCMOVNP |
+            Opcode::CFCMOVL | Opcode::CFCMOVGE | Opcode::CFCMOVLE | Opcode::CFCMOVG => true,
             _ => false,
         }
     }
@@ -3051,7 +3119,11 @@ impl Opcode {
             Opcode::SETL |
             Opcode::SETGE |
             Opcode::SETG |
-            Opcode::SETLE => true,
+            Opcode::SETLE |
+            Opcode::SETZUO | Opcode::SETZUNO | Opcode::SETZUB | Opcode::SETZUNB |
+            Opcode::SETZUZ | Opcode::SETZUNZ | Opcode::SETZUNA | Opcode::SETZUA |
+            Opcode::SETZUS | Opcode::SETZUNS | Opcode::SETZUP | Opcode::SETZUNP |
+            Opcode::SETZUL | Opcode::SETZUGE | Opcode::SETZULE | Opcode::SETZUG => true,
             _ => false
         }
 
@@ -3063,52 +3135,52 @@ impl Opcode {
         match self {
             Opcode::JO |
             Opcode::CMOVO |
-            Opcode::SETO => { Some(ConditionCode::O) },
+            Opcode::SETO | Opcode::CFCMOVO | Opcode::SETZUO | Opcode::CCMPO | Opcode::CTESTO => { Some(ConditionCode::O) },
             Opcode::JNO |
             Opcode::CMOVNO |
-            Opcode::SETNO => { Some(ConditionCode::NO) },
+            Opcode::SETNO | Opcode::CFCMOVNO | Opcode::SETZUNO | Opcode::CCMPNO | Opcode::CTESTNO => { Some(ConditionCode::NO) },
             Opcode::JB |
             Opcode::CMOVB |
-            Opcode::SETB => { Some(ConditionCode::B) },
+            Opcode::SETB | Opcode::CFCMOVB | Opcode::SETZUB | Opcode::CCMPB | Opcode::CTESTB => { Some(ConditionCode::B) },
             Opcode::JNB |
             Opcode::CMOVNB |
-            Opcode::SETAE => { Some(ConditionCode::AE) },
+            Opcode::SETAE | Opcode::CFCMOVNB | Opcode::SETZUNB | Opcode::CCMPNB | Opcode::CTESTNB => { Some(ConditionCode::AE) },
             Opcode::JZ |
             Opcode::CMOVZ |
-            Opcode::SETZ => { Some(ConditionCode::Z) },
+            Opcode::SETZ | Opcode::CFCMOVZ | Opcode::SETZUZ | Opcode::CCMPZ | Opcode::CTESTZ => { Some(ConditionCode::Z) },
             Opcode::JNZ |
             Opcode::CMOVNZ |
-            Opcode::SETNZ => { Some(ConditionCode::NZ) },
+            Opcode::SETNZ | Opcode::CFCMOVNZ | Opcode::SETZUNZ | Opcode::CCMPNZ | Opcode::CTESTNZ => { Some(ConditionCode::NZ) },
             Opcode::JA |
             Opcode::CMOVA |
-            Opcode::SETA => { Some(ConditionCode::A) },
+            Opcode::SETA | Opcode::CFCMOVA | Opcode::SETZUA | Opcode::CCMPA | Opcode::CTESTA => { Some(ConditionCode::A) },
             Opcode::JNA |
             Opcode::CMOVNA |
-            Opcode::SETBE => { Some(ConditionCode::BE) },
+            Opcode::SETBE | Opcode::CFCMOVNA | Opcode::SETZUNA | Opcode::CCMPNA | Opcode::CTESTNA => { Some(ConditionCode::BE) },
             Opcode::JS |
             Opcode::CMOVS |
-            Opcode::SETS => { Some(ConditionCode::S) },
+            Opcode::SETS | Opcode::CFCMOVS | Opcode::SETZUS | Opcode::CCMPS | Opcode::CTESTS => { Some(ConditionCode::S) },
             Opcode::JNS |
             Opcode::CMOVNS |
-            Opcode::SETNS => { Some(ConditionCode::NS) },
+            Opcode::SETNS | Opcode::CFCMOVNS | Opcode::SETZUNS | Opcode::CCMPNS | Opcode::CTESTNS => { Some(ConditionCode::NS) },
             Opcode::JP |
             Opcode::CMOVP |
-            Opcode::SETP => { Some(ConditionCode::P) },
+            Opcode::SETP | Opcode::CFCMOVP | Opcode::SETZUP | Opcode::CCMPP | Opcode::CTESTP => { Some(ConditionCode::P) },
             Opcode::JNP |
             Opcode::CMOVNP |
-            Opcode::SETNP => { Some(ConditionCode::NP) },
+            Opcode::SETNP | Opcode::CFCMOVNP | Opcode::SETZUNP | Opcode::CCMPNP | Opcode::CTESTNP => { Some(ConditionCode::NP) },
             Opcode::JL |
             Opcode::CMOVL |
-            Opcode::SETL => { Some(ConditionCode::L) },
+            Opcode::SETL | Opcode::CFCMOVL | Opcode::SETZUL | Opcode::CCMPL | Opcode::CTESTL => { Some(ConditionCode::L) },
             Opcode::JGE |
             Opcode::CMOVGE |
-            Opcode::SETGE => { Some(ConditionCode::GE) },
+            Opcode::SETGE | Opcode::CFCMOVGE | Opcode::SETZUGE | Opcode::CCMPGE | Opcode::CTESTGE => { Some(ConditionCode::GE) },
             Opcode::JG |
             Opcode::CMOVG |
-            Opcode::SETG => { Some(ConditionCode::G) },
+            Opcode::SETG | Opcode::CFCMOVG | Opcode::SETZUG | Opcode::CCMPG | Opcode::CTESTG => { Some(ConditionCode::G) },
             Opcode::JLE |
             Opcode::CMOVLE |
-            Opcode::SETLE => { Some(ConditionCode::LE) },
+            Opcode::SETLE | Opcode::CFCMOVLE | Opcode::SETZULE | Opcode::CCMPLE | Opcode::CTESTLE => { Some(ConditionCode::LE) },
             _ => None,
         }
     }
@@ -3139,12 +3211,74 @@ impl Instruction {
 
     /// Whether this APX MAP4 instruction uses a new data destination.
     pub fn nd(&self) -> bool {
-        self.prefixes.evex_unchecked().apx_ndd()
+        self.prefixes.evex_unchecked().apx_map4() && !self.is_apx_compare()
+            && self.prefixes.evex_unchecked().apx_ndd()
     }
 
     /// Whether this APX MAP4 instruction suppresses flag updates.
     pub fn nf(&self) -> bool {
-        self.prefixes.evex_unchecked().apx_nf()
+        self.prefixes.evex_unchecked().apx_map4() && !self.is_apx_compare()
+            && self.prefixes.evex_unchecked().apx_nf()
+    }
+
+    fn is_apx_compare(&self) -> bool {
+        matches!(self.opcode,
+            Opcode::CCMPO | Opcode::CCMPNO | Opcode::CCMPB | Opcode::CCMPNB |
+            Opcode::CCMPZ | Opcode::CCMPNZ | Opcode::CCMPNA | Opcode::CCMPA |
+            Opcode::CCMPS | Opcode::CCMPNS | Opcode::CCMPP | Opcode::CCMPNP |
+            Opcode::CCMPL | Opcode::CCMPGE | Opcode::CCMPLE | Opcode::CCMPG |
+            Opcode::CTESTO | Opcode::CTESTNO | Opcode::CTESTB | Opcode::CTESTNB |
+            Opcode::CTESTZ | Opcode::CTESTNZ | Opcode::CTESTNA | Opcode::CTESTA |
+            Opcode::CTESTS | Opcode::CTESTNS | Opcode::CTESTP | Opcode::CTESTNP |
+            Opcode::CTESTL | Opcode::CTESTGE | Opcode::CTESTLE | Opcode::CTESTG)
+    }
+
+    fn is_apx_conditional(&self) -> bool {
+        self.prefixes.evex_unchecked().apx_map4() && (matches!(self.opcode,
+            Opcode::CFCMOVO | Opcode::CFCMOVNO | Opcode::CFCMOVB | Opcode::CFCMOVNB |
+            Opcode::CFCMOVZ | Opcode::CFCMOVNZ | Opcode::CFCMOVNA | Opcode::CFCMOVA |
+            Opcode::CFCMOVS | Opcode::CFCMOVNS | Opcode::CFCMOVP | Opcode::CFCMOVNP |
+            Opcode::CFCMOVL | Opcode::CFCMOVGE | Opcode::CFCMOVLE | Opcode::CFCMOVG |
+            Opcode::SETZUO | Opcode::SETZUNO | Opcode::SETZUB | Opcode::SETZUNB |
+            Opcode::SETZUZ | Opcode::SETZUNZ | Opcode::SETZUNA | Opcode::SETZUA |
+            Opcode::SETZUS | Opcode::SETZUNS | Opcode::SETZUP | Opcode::SETZUNP |
+            Opcode::SETZUL | Opcode::SETZUGE | Opcode::SETZULE | Opcode::SETZUG) ||
+            self.is_apx_compare())
+    }
+
+    /// Return the condition selector for an APX conditional instruction.
+    pub fn apx_cc(&self) -> u8 {
+        if !self.is_apx_conditional() {
+            return 0;
+        }
+        match self.opcode {
+            Opcode::CFCMOVO | Opcode::SETZUO | Opcode::CCMPO | Opcode::CTESTO => 0,
+            Opcode::CFCMOVNO | Opcode::SETZUNO | Opcode::CCMPNO | Opcode::CTESTNO => 1,
+            Opcode::CFCMOVB | Opcode::SETZUB | Opcode::CCMPB | Opcode::CTESTB => 2,
+            Opcode::CFCMOVNB | Opcode::SETZUNB | Opcode::CCMPNB | Opcode::CTESTNB => 3,
+            Opcode::CFCMOVZ | Opcode::SETZUZ | Opcode::CCMPZ | Opcode::CTESTZ => 4,
+            Opcode::CFCMOVNZ | Opcode::SETZUNZ | Opcode::CCMPNZ | Opcode::CTESTNZ => 5,
+            Opcode::CFCMOVNA | Opcode::SETZUNA | Opcode::CCMPNA | Opcode::CTESTNA => 6,
+            Opcode::CFCMOVA | Opcode::SETZUA | Opcode::CCMPA | Opcode::CTESTA => 7,
+            Opcode::CFCMOVS | Opcode::SETZUS | Opcode::CCMPS | Opcode::CTESTS => 8,
+            Opcode::CFCMOVNS | Opcode::SETZUNS | Opcode::CCMPNS | Opcode::CTESTNS => 9,
+            Opcode::CFCMOVP | Opcode::SETZUP | Opcode::CCMPP | Opcode::CTESTP => 10,
+            Opcode::CFCMOVNP | Opcode::SETZUNP | Opcode::CCMPNP | Opcode::CTESTNP => 11,
+            Opcode::CFCMOVL | Opcode::SETZUL | Opcode::CCMPL | Opcode::CTESTL => 12,
+            Opcode::CFCMOVGE | Opcode::SETZUGE | Opcode::CCMPGE | Opcode::CTESTGE => 13,
+            Opcode::CFCMOVLE | Opcode::SETZULE | Opcode::CCMPLE | Opcode::CTESTLE => 14,
+            Opcode::CFCMOVG | Opcode::SETZUG | Opcode::CCMPG | Opcode::CTESTG => 15,
+            _ => 0,
+        }
+    }
+
+    /// Return the default flag value for APX CCMPcc and CTESTcc.
+    pub fn apx_dfv(&self) -> u8 {
+        if self.prefixes.evex_unchecked().apx_map4() && self.is_apx_compare() {
+            (self.regs[3].num & 0xf) ^ 0xf
+        } else {
+            0
+        }
     }
 
     /// get the `Operand` at the provided index.

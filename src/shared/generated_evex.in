@@ -708,6 +708,18 @@ pub(crate) enum EVEXOperandCode {
   ApxImulImm32_64,
   ApxImulImm8_16,
   ApxImulImm8_32_64,
+  ApxCfcmov16,
+  ApxCfcmov32_64,
+  ApxSetzu,
+  ApxCcmpRmReg8,
+  ApxCcmpRmReg16,
+  ApxCcmpRmReg32_64,
+  ApxCcmpRegRm8,
+  ApxCcmpRegRm16,
+  ApxCcmpRegRm32_64,
+  ApxCtestRmReg8,
+  ApxCtestRmReg16,
+  ApxCtestRmReg32_64,
 }
 
 // the APM and SDM describe the prefix bits as selecting no prefix, "66, f2, or f3" opcode extension.
@@ -734,7 +746,7 @@ pub(crate) const TABLES: [&'static [(u8, [(super::Opcode, EVEXOperandCode); 4])]
   &EVEX_None_map4,
   &EVEX_66_map4,
   &DUMMY,
-  &DUMMY,
+  &EVEX_f2_map4,
 ];
 pub(crate) const DUMMY: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 0] = [
 ];
@@ -742,7 +754,7 @@ pub(crate) const DUMMY: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 0] = [
 const INVALID: (super::Opcode, EVEXOperandCode) =
   (super::Opcode::Invalid, EVEXOperandCode::Nothing);
 
-const EVEX_None_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 48] = [
+const EVEX_None_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 70] = [
   (0x00, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxBinaryRmReg8), INVALID, INVALID, INVALID]),
   (0x01, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxBinaryRmReg32_64), INVALID, INVALID, INVALID]),
   (0x02, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxBinaryRegRm8), INVALID, INVALID, INVALID]),
@@ -773,11 +785,33 @@ const EVEX_None_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 48] = [
   (0x31, [(super::Opcode::XOR_NDD, EVEXOperandCode::ApxBinaryRmReg32_64), INVALID, INVALID, INVALID]),
   (0x32, [(super::Opcode::XOR_NDD, EVEXOperandCode::ApxBinaryRegRm8), INVALID, INVALID, INVALID]),
   (0x33, [(super::Opcode::XOR_NDD, EVEXOperandCode::ApxBinaryRegRm32_64), INVALID, INVALID, INVALID]),
+  (0x38, [(super::Opcode::CCMPO, EVEXOperandCode::ApxCcmpRmReg8), INVALID, INVALID, INVALID]),
+  (0x39, [(super::Opcode::CCMPO, EVEXOperandCode::ApxCcmpRmReg32_64), INVALID, INVALID, INVALID]),
+  (0x3a, [(super::Opcode::CCMPO, EVEXOperandCode::ApxCcmpRegRm8), INVALID, INVALID, INVALID]),
+  (0x3b, [(super::Opcode::CCMPO, EVEXOperandCode::ApxCcmpRegRm32_64), INVALID, INVALID, INVALID]),
+  (0x40, [(super::Opcode::CFCMOVO, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x41, [(super::Opcode::CFCMOVNO, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x42, [(super::Opcode::CFCMOVB, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x43, [(super::Opcode::CFCMOVNB, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x44, [(super::Opcode::CFCMOVZ, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x45, [(super::Opcode::CFCMOVNZ, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x46, [(super::Opcode::CFCMOVNA, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x47, [(super::Opcode::CFCMOVA, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x48, [(super::Opcode::CFCMOVS, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x49, [(super::Opcode::CFCMOVNS, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x4a, [(super::Opcode::CFCMOVP, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x4b, [(super::Opcode::CFCMOVNP, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x4c, [(super::Opcode::CFCMOVL, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x4d, [(super::Opcode::CFCMOVGE, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x4e, [(super::Opcode::CFCMOVLE, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
+  (0x4f, [(super::Opcode::CFCMOVG, EVEXOperandCode::ApxCfcmov32_64), INVALID, INVALID, INVALID]),
   (0x69, [(super::Opcode::IMUL_NDD, EVEXOperandCode::ApxImulImm32_64), INVALID, INVALID, INVALID]),
   (0x6b, [(super::Opcode::IMUL_NDD, EVEXOperandCode::ApxImulImm8_32_64), INVALID, INVALID, INVALID]),
   (0x80, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxGroup1Imm8), INVALID, INVALID, INVALID]),
   (0x81, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxGroup1Imm32_64), INVALID, INVALID, INVALID]),
   (0x83, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxGroup1Imm8Sign32_64), INVALID, INVALID, INVALID]),
+  (0x84, [(super::Opcode::CTESTO, EVEXOperandCode::ApxCtestRmReg8), INVALID, INVALID, INVALID]),
+  (0x85, [(super::Opcode::CTESTO, EVEXOperandCode::ApxCtestRmReg32_64), INVALID, INVALID, INVALID]),
   (0xa5, [(super::Opcode::SHLD_NDD, EVEXOperandCode::ApxDoubleShiftCl32_64), INVALID, INVALID, INVALID]),
   (0xad, [(super::Opcode::SHRD_NDD, EVEXOperandCode::ApxDoubleShiftCl32_64), INVALID, INVALID, INVALID]),
   (0xaf, [(super::Opcode::IMUL_NDD, EVEXOperandCode::ApxImulRegRm32_64), INVALID, INVALID, INVALID]),
@@ -793,7 +827,7 @@ const EVEX_None_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 48] = [
   (0xff, [(super::Opcode::INC_NDD, EVEXOperandCode::ApxUnaryInc32_64), INVALID, INVALID, INVALID]),
 ];
 
-const EVEX_66_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 28] = [
+const EVEX_66_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 47] = [
   (0x01, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxBinaryRmReg16), INVALID, INVALID, INVALID]),
   (0x03, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxBinaryRegRm16), INVALID, INVALID, INVALID]),
   (0x09, [(super::Opcode::OR_NDD, EVEXOperandCode::ApxBinaryRmReg16), INVALID, INVALID, INVALID]),
@@ -810,10 +844,29 @@ const EVEX_66_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 28] = [
   (0x2c, [(super::Opcode::SHRD_NDD, EVEXOperandCode::ApxDoubleShiftImm16), INVALID, INVALID, INVALID]),
   (0x31, [(super::Opcode::XOR_NDD, EVEXOperandCode::ApxBinaryRmReg16), INVALID, INVALID, INVALID]),
   (0x33, [(super::Opcode::XOR_NDD, EVEXOperandCode::ApxBinaryRegRm16), INVALID, INVALID, INVALID]),
+  (0x39, [(super::Opcode::CCMPO, EVEXOperandCode::ApxCcmpRmReg16), INVALID, INVALID, INVALID]),
+  (0x3b, [(super::Opcode::CCMPO, EVEXOperandCode::ApxCcmpRegRm16), INVALID, INVALID, INVALID]),
+  (0x40, [(super::Opcode::CFCMOVO, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x41, [(super::Opcode::CFCMOVNO, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x42, [(super::Opcode::CFCMOVB, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x43, [(super::Opcode::CFCMOVNB, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x44, [(super::Opcode::CFCMOVZ, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x45, [(super::Opcode::CFCMOVNZ, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x46, [(super::Opcode::CFCMOVNA, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x47, [(super::Opcode::CFCMOVA, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x48, [(super::Opcode::CFCMOVS, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x49, [(super::Opcode::CFCMOVNS, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x4a, [(super::Opcode::CFCMOVP, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x4b, [(super::Opcode::CFCMOVNP, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x4c, [(super::Opcode::CFCMOVL, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x4d, [(super::Opcode::CFCMOVGE, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x4e, [(super::Opcode::CFCMOVLE, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
+  (0x4f, [(super::Opcode::CFCMOVG, EVEXOperandCode::ApxCfcmov16), INVALID, INVALID, INVALID]),
   (0x69, [(super::Opcode::IMUL_NDD, EVEXOperandCode::ApxImulImm16), INVALID, INVALID, INVALID]),
   (0x6b, [(super::Opcode::IMUL_NDD, EVEXOperandCode::ApxImulImm8_16), INVALID, INVALID, INVALID]),
   (0x81, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxGroup1Imm16), INVALID, INVALID, INVALID]),
   (0x83, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxGroup1Imm8Sign16), INVALID, INVALID, INVALID]),
+  (0x85, [(super::Opcode::CTESTO, EVEXOperandCode::ApxCtestRmReg16), INVALID, INVALID, INVALID]),
   (0xa5, [(super::Opcode::SHLD_NDD, EVEXOperandCode::ApxDoubleShiftCl16), INVALID, INVALID, INVALID]),
   (0xad, [(super::Opcode::SHRD_NDD, EVEXOperandCode::ApxDoubleShiftCl16), INVALID, INVALID, INVALID]),
   (0xaf, [(super::Opcode::IMUL_NDD, EVEXOperandCode::ApxImulRegRm16), INVALID, INVALID, INVALID]),
@@ -822,6 +875,25 @@ const EVEX_66_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 28] = [
   (0xd3, [(super::Opcode::SHL_NDD, EVEXOperandCode::ApxShiftCl16), INVALID, INVALID, INVALID]),
   (0xf7, [(super::Opcode::NOT_NDD, EVEXOperandCode::ApxUnaryNot16), INVALID, INVALID, INVALID]),
   (0xff, [(super::Opcode::INC_NDD, EVEXOperandCode::ApxUnaryInc16), INVALID, INVALID, INVALID]),
+];
+
+const EVEX_f2_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 16] = [
+  (0x40, [(super::Opcode::SETZUO, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x41, [(super::Opcode::SETZUNO, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x42, [(super::Opcode::SETZUB, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x43, [(super::Opcode::SETZUNB, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x44, [(super::Opcode::SETZUZ, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x45, [(super::Opcode::SETZUNZ, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x46, [(super::Opcode::SETZUNA, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x47, [(super::Opcode::SETZUA, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x48, [(super::Opcode::SETZUS, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x49, [(super::Opcode::SETZUNS, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x4a, [(super::Opcode::SETZUP, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x4b, [(super::Opcode::SETZUNP, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x4c, [(super::Opcode::SETZUL, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x4d, [(super::Opcode::SETZUGE, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x4e, [(super::Opcode::SETZULE, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
+  (0x4f, [(super::Opcode::SETZUG, EVEXOperandCode::ApxSetzu), INVALID, INVALID, INVALID]),
 ];
 
 const EVEX_None_0f: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 30] = [

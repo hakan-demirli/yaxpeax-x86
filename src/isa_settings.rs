@@ -115,7 +115,29 @@ macro_rules! gen_isa_settings {
                 <$opcode>::RCL_NDD | <$opcode>::RCR_NDD | <$opcode>::SHL_NDD |
                 <$opcode>::SHR_NDD | <$opcode>::SAR_NDD | <$opcode>::SHLD_NDD |
                 <$opcode>::SHRD_NDD | <$opcode>::NOT_NDD | <$opcode>::NEG_NDD |
-                <$opcode>::INC_NDD | <$opcode>::DEC_NDD | <$opcode>::IMUL_NDD) {
+                <$opcode>::INC_NDD | <$opcode>::DEC_NDD | <$opcode>::IMUL_NDD |
+                <$opcode>::CFCMOVO | <$opcode>::CFCMOVNO | <$opcode>::CFCMOVB |
+                <$opcode>::CFCMOVNB | <$opcode>::CFCMOVZ | <$opcode>::CFCMOVNZ |
+                <$opcode>::CFCMOVNA | <$opcode>::CFCMOVA | <$opcode>::CFCMOVS |
+                <$opcode>::CFCMOVNS | <$opcode>::CFCMOVP | <$opcode>::CFCMOVNP |
+                <$opcode>::CFCMOVL | <$opcode>::CFCMOVGE | <$opcode>::CFCMOVLE |
+                <$opcode>::CFCMOVG | <$opcode>::SETZUO | <$opcode>::SETZUNO |
+                <$opcode>::SETZUB | <$opcode>::SETZUNB | <$opcode>::SETZUZ |
+                <$opcode>::SETZUNZ | <$opcode>::SETZUNA | <$opcode>::SETZUA |
+                <$opcode>::SETZUS | <$opcode>::SETZUNS | <$opcode>::SETZUP |
+                <$opcode>::SETZUNP | <$opcode>::SETZUL | <$opcode>::SETZUGE |
+                <$opcode>::SETZULE | <$opcode>::SETZUG | <$opcode>::CCMPO |
+                <$opcode>::CCMPNO | <$opcode>::CCMPB | <$opcode>::CCMPNB |
+                <$opcode>::CCMPZ | <$opcode>::CCMPNZ | <$opcode>::CCMPNA |
+                <$opcode>::CCMPA | <$opcode>::CCMPS | <$opcode>::CCMPNS |
+                <$opcode>::CCMPP | <$opcode>::CCMPNP | <$opcode>::CCMPL |
+                <$opcode>::CCMPGE | <$opcode>::CCMPLE | <$opcode>::CCMPG |
+                <$opcode>::CTESTO | <$opcode>::CTESTNO | <$opcode>::CTESTB |
+                <$opcode>::CTESTNB | <$opcode>::CTESTZ | <$opcode>::CTESTNZ |
+                <$opcode>::CTESTNA | <$opcode>::CTESTA | <$opcode>::CTESTS |
+                <$opcode>::CTESTNS | <$opcode>::CTESTP | <$opcode>::CTESTNP |
+                <$opcode>::CTESTL | <$opcode>::CTESTGE | <$opcode>::CTESTLE |
+                <$opcode>::CTESTG) {
                 return if settings.apx() { Ok(()) } else { Err(<$decode_err>::InvalidOpcode) };
             }
             if inst.prefixes.evex().is_some() {

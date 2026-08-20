@@ -1826,6 +1826,9 @@ const GENERAL_R_R_FLAGWRITE: BehaviorDigest = GENERAL_RW_R
     .set_operand(0, Access::Read)
     .set_flags_access(Access::Write);
 
+const GENERAL_R_R_FLAGRW: BehaviorDigest = GENERAL_R_R_FLAGWRITE
+    .set_flags_access(Access::ReadWrite);
+
 /// `sbb`, `adc`, etc both read flags and write them.
 const GENERAL_RW_R_FLAGRW: BehaviorDigest = GENERAL_RW_R
     .set_flags_access(Access::ReadWrite);
@@ -3887,7 +3890,7 @@ fn behavior_table_size_is_right() {
 }
 
 /// this table MUST line up with Opcode declaration order in `mod.rs`.
-static TABLE: [BehaviorDigest; 1449] = [
+  static TABLE: [BehaviorDigest; 1513] = [
     /* ADD => */ GENERAL_RW_R_FLAGWRITE,
     /* OR => */ GENERAL_RW_R_FLAGWRITE,
     /* ADC => */ GENERAL_RW_R_FLAGRW,
@@ -6269,4 +6272,16 @@ static TABLE: [BehaviorDigest; 1449] = [
     GENERAL_W_R_R.set_operand(3, Access::Read),
     GENERAL_W_R_R.set_operand(3, Access::Read),
     GENERAL_W_R, GENERAL_W_R, GENERAL_W_R, GENERAL_W_R, GENERAL_W_R_R,
+    CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC,
+    CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC,
+    SETCC, SETCC, SETCC, SETCC, SETCC, SETCC, SETCC, SETCC,
+    SETCC, SETCC, SETCC, SETCC, SETCC, SETCC, SETCC, SETCC,
+    GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
+    GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
+    GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
+    GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
+    GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
+    GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
+    GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
+    GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
 ];

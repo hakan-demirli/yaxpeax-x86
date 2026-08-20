@@ -417,7 +417,16 @@ impl ApxSize {
 
 fn apx_validate(inst: &Instruction) -> Result<(), DecodeError> {
   let evex = inst.prefixes.evex_unchecked();
-  if evex.mask_reg() & 3 != 0 || evex.merge() || evex.vex().l() || evex.lp() {
+  if evex.mask_reg() & 3 != 0 {
+    Err(DecodeError::InvalidOperand)
+  } else {
+    apx_validate_cc(inst)
+  }
+}
+
+fn apx_validate_cc(inst: &Instruction) -> Result<(), DecodeError> {
+  let evex = inst.prefixes.evex_unchecked();
+  if evex.merge() || evex.vex().l() || evex.lp() {
     Err(DecodeError::InvalidOperand)
   } else {
     Ok(())
@@ -495,9 +504,69 @@ fn apx_patch_group_opcode(inst: &mut Instruction, modrm: u8) -> Result<(), Decod
   inst.opcode = match (modrm >> 3) & 7 {
     0 => Opcode::ADD_NDD, 1 => Opcode::OR_NDD, 2 => Opcode::ADC_NDD,
     3 => Opcode::SBB_NDD, 4 => Opcode::AND_NDD, 5 => Opcode::SUB_NDD,
-    6 => Opcode::XOR_NDD, _ => return Err(DecodeError::InvalidOpcode),
+    6 => Opcode::XOR_NDD, _ => Opcode::CCMPO,
   };
   Ok(())
+}
+
+fn apx_cc(inst: &Instruction) -> u8 {
+  let v_prime = ((inst.regs[3].num >> 4) & 1) ^ 1;
+  (v_prime << 3) | inst.prefixes.evex_unchecked().mask_reg()
+}
+
+fn apx_patch_conditional_opcode(inst: &mut Instruction, ctest: bool) {
+  inst.opcode = match (ctest, apx_cc(inst)) {
+    (false, 0) => Opcode::CCMPO, (false, 1) => Opcode::CCMPNO,
+    (false, 2) => Opcode::CCMPB, (false, 3) => Opcode::CCMPNB,
+    (false, 4) => Opcode::CCMPZ, (false, 5) => Opcode::CCMPNZ,
+    (false, 6) => Opcode::CCMPNA, (false, 7) => Opcode::CCMPA,
+    (false, 8) => Opcode::CCMPS, (false, 9) => Opcode::CCMPNS,
+    (false, 10) => Opcode::CCMPP, (false, 11) => Opcode::CCMPNP,
+    (false, 12) => Opcode::CCMPL, (false, 13) => Opcode::CCMPGE,
+    (false, 14) => Opcode::CCMPLE, (false, _) => Opcode::CCMPG,
+    (true, 0) => Opcode::CTESTO, (true, 1) => Opcode::CTESTNO,
+    (true, 2) => Opcode::CTESTB, (true, 3) => Opcode::CTESTNB,
+    (true, 4) => Opcode::CTESTZ, (true, 5) => Opcode::CTESTNZ,
+    (true, 6) => Opcode::CTESTNA, (true, 7) => Opcode::CTESTA,
+    (true, 8) => Opcode::CTESTS, (true, 9) => Opcode::CTESTNS,
+    (true, 10) => Opcode::CTESTP, (true, 11) => Opcode::CTESTNP,
+    (true, 12) => Opcode::CTESTL, (true, 13) => Opcode::CTESTGE,
+    (true, 14) => Opcode::CTESTLE, (true, _) => Opcode::CTESTG,
+  };
+}
+
+fn apx_finish_cfcmov(inst: &mut Instruction, operand: OperandSpec, bank: RegisterBank, size: u8) -> Result<(), DecodeError> {
+  apx_set_mem_size(inst, operand, bank, size);
+  if inst.prefixes.evex_unchecked().apx_ndd() {
+    inst.regs[3].bank = bank;
+    inst.operands[0] = OperandSpec::RegVex;
+    inst.operands[1] = OperandSpec::RegRRR;
+    inst.operands[2] = operand;
+    inst.operand_count = 3;
+  } else {
+    apx_require_nd0_vvvv(inst)?;
+    if inst.prefixes.evex_unchecked().apx_nf() {
+      inst.operands[0] = operand;
+      inst.operands[1] = OperandSpec::RegRRR;
+    } else {
+      inst.operands[0] = OperandSpec::RegRRR;
+      inst.operands[1] = operand;
+    }
+    inst.operand_count = 2;
+  }
+  Ok(())
+}
+
+fn apx_finish_compare(inst: &mut Instruction, operand: OperandSpec, bank: RegisterBank, size: u8, rm_first: bool) {
+  apx_set_mem_size(inst, operand, bank, size);
+  if rm_first {
+    inst.operands[0] = operand;
+    inst.operands[1] = OperandSpec::RegRRR;
+  } else {
+    inst.operands[0] = OperandSpec::RegRRR;
+    inst.operands[1] = operand;
+  }
+  inst.operand_count = 2;
 }
 
 fn apx_patch_shift_opcode(inst: &mut Instruction, modrm: u8) {
@@ -555,7 +624,13 @@ fn read_apx_operands<
   S: DescriptionSink<FieldDescription>,
 >(words: &mut T, inst: &mut Instruction, code: generated::EVEXOperandCode, sink: &mut S) -> Result<(), DecodeError> {
   use generated::EVEXOperandCode::*;
-  apx_validate(inst)?;
+  let uses_cc_fields = matches!(code,
+    ApxGroup1Imm8 | ApxGroup1Imm16 | ApxGroup1Imm32_64 |
+    ApxGroup1Imm8Sign16 | ApxGroup1Imm8Sign32_64 |
+    ApxCcmpRmReg8 | ApxCcmpRmReg16 | ApxCcmpRmReg32_64 |
+    ApxCcmpRegRm8 | ApxCcmpRegRm16 | ApxCcmpRegRm32_64 |
+    ApxCtestRmReg8 | ApxCtestRmReg16 | ApxCtestRmReg32_64);
+  if uses_cc_fields { apx_validate_cc(inst)?; } else { apx_validate(inst)?; }
   let (size, rm_first) = match code {
     ApxBinaryRmReg8 => (Some(ApxSize::Byte), true),
     ApxBinaryRegRm8 => (Some(ApxSize::Byte), false),
@@ -588,6 +663,17 @@ fn read_apx_operands<
     let operand = apx_read_e(words, inst, modrm, bank, sink)?;
     inst.imm = read_imm_unsigned(words, imm_bytes)?;
     apx_set_mem_size(inst, operand, bank, bytes);
+    if inst.opcode == Opcode::CCMPO {
+      if inst.prefixes.evex_unchecked().apx_ndd() {
+        return Err(DecodeError::InvalidOperand);
+      }
+      apx_patch_conditional_opcode(inst, false);
+      inst.operands[0] = operand;
+      inst.operands[1] = imm_spec;
+      inst.operand_count = 2;
+      return Ok(());
+    }
+    apx_validate(inst)?;
     if inst.prefixes.evex_unchecked().apx_ndd() {
       inst.regs[3].bank = bank;
       inst.operands[0] = OperandSpec::RegVex;
@@ -709,6 +795,55 @@ fn read_apx_operands<
     if imm_bytes != 0 { inst.imm = read_imm_unsigned(words, imm_bytes)?; }
     return apx_finish_imul(inst, operand, bank, bytes, imm_spec);
   }
+
+  let cfcmov_size = match code {
+    ApxCfcmov16 => Some(ApxSize::Word),
+    ApxCfcmov32_64 => Some(ApxSize::DwordQword),
+    _ => None,
+  };
+  if let Some(size) = cfcmov_size {
+    let (bank, bytes) = size.resolve(inst)?;
+    let modrm = read_modrm(words)?;
+    apx_set_rrr(inst, modrm, bank);
+    let operand = apx_read_e(words, inst, modrm, bank, sink)?;
+    return apx_finish_cfcmov(inst, operand, bank, bytes);
+  }
+
+  if code == ApxSetzu {
+    ensure_W(inst, 0)?;
+    if !inst.prefixes.evex_unchecked().apx_ndd() || inst.prefixes.evex_unchecked().apx_nf() {
+      return Err(DecodeError::InvalidOpcode);
+    }
+    apx_require_nd0_vvvv(inst)?;
+    let modrm = read_modrm(words)?;
+    let operand = apx_read_e(words, inst, modrm, APX_GPR_RB, sink)?;
+    apx_set_mem_size(inst, operand, APX_GPR_RB, 1);
+    inst.operands[0] = operand;
+    inst.operand_count = 1;
+    return Ok(());
+  }
+
+  let compare = match code {
+    ApxCcmpRmReg8 => Some((ApxSize::Byte, true, false)),
+    ApxCcmpRmReg16 => Some((ApxSize::Word, true, false)),
+    ApxCcmpRmReg32_64 => Some((ApxSize::DwordQword, true, false)),
+    ApxCcmpRegRm8 => Some((ApxSize::Byte, false, false)),
+    ApxCcmpRegRm16 => Some((ApxSize::Word, false, false)),
+    ApxCcmpRegRm32_64 => Some((ApxSize::DwordQword, false, false)),
+    ApxCtestRmReg8 => Some((ApxSize::Byte, true, true)),
+    ApxCtestRmReg16 => Some((ApxSize::Word, true, true)),
+    ApxCtestRmReg32_64 => Some((ApxSize::DwordQword, true, true)),
+    _ => None,
+  };
+  if let Some((size, rm_first, ctest)) = compare {
+    let (bank, bytes) = size.resolve(inst)?;
+    let modrm = read_modrm(words)?;
+    apx_set_rrr(inst, modrm, bank);
+    let operand = apx_read_e(words, inst, modrm, bank, sink)?;
+    apx_patch_conditional_opcode(inst, ctest);
+    apx_finish_compare(inst, operand, bank, bytes, rm_first);
+    return Ok(());
+  }
   Err(DecodeError::InvalidOpcode)
 }
 
@@ -753,7 +888,19 @@ pub(crate) fn read_evex_operands<
       generated::EVEXOperandCode::ApxImulImm16 |
       generated::EVEXOperandCode::ApxImulImm32_64 |
       generated::EVEXOperandCode::ApxImulImm8_16 |
-      generated::EVEXOperandCode::ApxImulImm8_32_64
+      generated::EVEXOperandCode::ApxImulImm8_32_64 |
+      generated::EVEXOperandCode::ApxCfcmov16 |
+      generated::EVEXOperandCode::ApxCfcmov32_64 |
+      generated::EVEXOperandCode::ApxSetzu |
+      generated::EVEXOperandCode::ApxCcmpRmReg8 |
+      generated::EVEXOperandCode::ApxCcmpRmReg16 |
+      generated::EVEXOperandCode::ApxCcmpRmReg32_64 |
+      generated::EVEXOperandCode::ApxCcmpRegRm8 |
+      generated::EVEXOperandCode::ApxCcmpRegRm16 |
+      generated::EVEXOperandCode::ApxCcmpRegRm32_64 |
+      generated::EVEXOperandCode::ApxCtestRmReg8 |
+      generated::EVEXOperandCode::ApxCtestRmReg16 |
+      generated::EVEXOperandCode::ApxCtestRmReg32_64
     ) => return read_apx_operands(words, instruction, code, sink),
     generated::EVEXOperandCode::Gm_V_E_LL_imm8_sae_bcast => {
       check_mask_reg(instruction)?;

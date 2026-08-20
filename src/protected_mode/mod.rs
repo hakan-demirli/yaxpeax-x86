@@ -2550,6 +2550,14 @@ pub enum Opcode {
     INC_NDD,
     DEC_NDD,
     IMUL_NDD,
+    CFCMOVO, CFCMOVNO, CFCMOVB, CFCMOVNB, CFCMOVZ, CFCMOVNZ, CFCMOVNA, CFCMOVA,
+    CFCMOVS, CFCMOVNS, CFCMOVP, CFCMOVNP, CFCMOVL, CFCMOVGE, CFCMOVLE, CFCMOVG,
+    SETZUO, SETZUNO, SETZUB, SETZUNB, SETZUZ, SETZUNZ, SETZUNA, SETZUA,
+    SETZUS, SETZUNS, SETZUP, SETZUNP, SETZUL, SETZUGE, SETZULE, SETZUG,
+    CCMPO, CCMPNO, CCMPB, CCMPNB, CCMPZ, CCMPNZ, CCMPNA, CCMPA,
+    CCMPS, CCMPNS, CCMPP, CCMPNP, CCMPL, CCMPGE, CCMPLE, CCMPG,
+    CTESTO, CTESTNO, CTESTB, CTESTNB, CTESTZ, CTESTNZ, CTESTNA, CTESTA,
+    CTESTS, CTESTNS, CTESTP, CTESTNP, CTESTL, CTESTGE, CTESTLE, CTESTG,
 }
 
 impl PartialEq for Instruction {
@@ -3442,6 +3450,7 @@ impl PrefixEvex {
     }
     fn apx_map4(&self) -> bool { self.evex_data.apx & 4 != 0 }
     fn apx_ndd(&self) -> bool { self.apx_map4() && self.evex_data.b() }
+    fn apx_nf(&self) -> bool { self.apx_map4() && self.evex_data.aaa() & 4 != 0 }
     fn apx_b4(&self) -> bool { self.apx_map4() && self.evex_data.apx & 1 != 0 }
     fn apx_x4(&self) -> bool { self.apx_map4() && self.evex_data.apx & 2 != 0 }
 }

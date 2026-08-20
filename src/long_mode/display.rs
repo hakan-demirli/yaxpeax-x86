@@ -309,6 +309,9 @@ const EGPR_NAMES: [[&str; 16]; 4] = [
 ];
 
 pub(crate) fn regspec_label(spec: &RegSpec) -> &'static str {
+    if spec.bank == super::RegisterBank::rB && spec.num < 4 {
+        return REG_NAMES[8 + spec.num as usize];
+    }
     let egpr_bank = match spec.bank {
         super::RegisterBank::Q => Some(0),
         super::RegisterBank::D => Some(1),
@@ -2209,6 +2212,22 @@ const MNEMONICS: &[&'static str] = &[
     "add", "or", "adc", "sbb", "and", "sub", "xor",
     "rol", "ror", "rcl", "rcr", "shl", "shr", "sar",
     "shld", "shrd", "not", "neg", "inc", "dec", "imul",
+    "cfcmovo", "cfcmovno", "cfcmovb", "cfcmovnb",
+    "cfcmovz", "cfcmovnz", "cfcmovna", "cfcmova",
+    "cfcmovs", "cfcmovns", "cfcmovp", "cfcmovnp",
+    "cfcmovl", "cfcmovge", "cfcmovle", "cfcmovg",
+    "setzuo", "setzuno", "setzub", "setzunb",
+    "setzuz", "setzunz", "setzuna", "setzua",
+    "setzus", "setzuns", "setzup", "setzunp",
+    "setzul", "setzuge", "setzule", "setzug",
+    "ccmpo", "ccmpno", "ccmpb", "ccmpnb",
+    "ccmpz", "ccmpnz", "ccmpna", "ccmpa",
+    "ccmps", "ccmpns", "ccmpp", "ccmpnp",
+    "ccmpl", "ccmpge", "ccmple", "ccmpg",
+    "ctesto", "ctestno", "ctestb", "ctestnb",
+    "ctestz", "ctestnz", "ctestna", "ctesta",
+    "ctests", "ctestns", "ctestp", "ctestnp",
+    "ctestl", "ctestge", "ctestle", "ctestg",
 ];
 
 impl Opcode {
