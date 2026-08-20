@@ -669,6 +669,7 @@ impl Operand {
             OperandSpec::Reg4 => {
                 Operand::Register { reg: RegSpec { num: inst.imm as u8, bank: inst.regs[3].bank }}
             }
+            OperandSpec::RegCL => Operand::Register { reg: RegSpec::cl() },
             OperandSpec::ImmI8 => Operand::ImmediateI8 { imm: inst.imm as i8 },
             OperandSpec::ImmU8 => Operand::ImmediateU8 { imm: inst.imm as u8 },
             OperandSpec::ImmI16 => Operand::ImmediateI16 { imm: inst.imm as i16 },
@@ -2634,6 +2635,28 @@ pub enum Opcode {
 
     // this was present since initial x86-64 but the library missed the prefix handling..
     JECXZ,
+
+    ADD_NDD,
+    OR_NDD,
+    ADC_NDD,
+    SBB_NDD,
+    AND_NDD,
+    SUB_NDD,
+    XOR_NDD,
+    ROL_NDD,
+    ROR_NDD,
+    RCL_NDD,
+    RCR_NDD,
+    SHL_NDD,
+    SHR_NDD,
+    SAR_NDD,
+    SHLD_NDD,
+    SHRD_NDD,
+    NOT_NDD,
+    NEG_NDD,
+    INC_NDD,
+    DEC_NDD,
+    IMUL_NDD,
 }
 
 impl PartialEq for Instruction {
@@ -2758,6 +2781,7 @@ enum OperandSpec {
     // the register selected by a handful of avx2 vex-coded instructions,
     // stuffed in imm4.
     Reg4 = 0x04,
+    RegCL = 0x0d,
     ImmI8 = 0x05,
     ImmI16 = 0x06,
     ImmI32 = 0x07,
@@ -3113,6 +3137,16 @@ impl Instruction {
         self.opcode
     }
 
+    /// Whether this APX MAP4 instruction uses a new data destination.
+    pub fn nd(&self) -> bool {
+        self.prefixes.evex_unchecked().apx_ndd()
+    }
+
+    /// Whether this APX MAP4 instruction suppresses flag updates.
+    pub fn nf(&self) -> bool {
+        self.prefixes.evex_unchecked().apx_nf()
+    }
+
     /// get the `Operand` at the provided index.
     ///
     /// panics if the index is `>= 4`.
@@ -3151,6 +3185,7 @@ impl Instruction {
             OperandSpec::Reg4 => {
                 visitor.visit_reg(RegSpec { num: self.imm as u8, bank: self.regs[3].bank })
             }
+            OperandSpec::RegCL => visitor.visit_reg(RegSpec::cl()),
             OperandSpec::Deref => {
                 visitor.visit_deref(self.regs[1])
             }
@@ -3452,6 +3487,7 @@ impl Instruction {
 struct EvexData {
     // data: present, z, b, Lp, Rp. aaa
     bits: u8,
+    apx: u8,
 }
 
 const REX2_PRESENT: u8 = 0x08;
@@ -3527,6 +3563,11 @@ impl PrefixEvex {
     pub fn rp(&self) -> bool {
         self.evex_data.rp()
     }
+    fn apx_map4(&self) -> bool { self.evex_data.apx & 4 != 0 }
+    fn apx_ndd(&self) -> bool { self.apx_map4() && self.evex_data.b() }
+    fn apx_nf(&self) -> bool { self.apx_map4() && self.evex_data.aaa() & 4 != 0 }
+    fn apx_b4(&self) -> bool { self.apx_map4() && self.evex_data.apx & 1 != 0 }
+    fn apx_x4(&self) -> bool { self.apx_map4() && self.evex_data.apx & 2 != 0 }
 }
 
 /// bits specified in an avx/avx2 [`vex`](https://en.wikipedia.org/wiki/VEX_prefix) prefix, `L`, `W`, `R`, `X`, and `B`.
@@ -3566,7 +3607,7 @@ impl Prefixes {
             bits: bits,
             rex: PrefixRex { bits: 0 },
             segment: Segment::DS,
-            evex_data: EvexData { bits: 0 },
+            evex_data: EvexData { bits: 0, apx: 0 },
         }
     }
     #[inline]
@@ -3754,6 +3795,9 @@ impl Prefixes {
         let z = (b3 & 0x80) >> 7;
         let b = (b3 & 0x10) >> 4;
         self.evex_data.from(rp, lp, z, b, aaa);
+        self.evex_data.apx = (b1 >> 3) & 1
+            | (((b2 >> 2) & 1) ^ 1) << 1
+            | u8::from(b1 & 0b111 == 4) << 2;
     }
 }
 
@@ -4942,7 +4986,10 @@ fn read_sib_disp<
     let disp_start = words.offset() as u32 * 8;
 
     let disp = if modrm < 0b01_000_000 { // modbits == 0b00
-        if (sibbyte & 7) == 0b101 {
+        if (sibbyte & 7) == 0b101
+            && !instr.prefixes.evex_unchecked().apx_b4()
+            && instr.prefixes.rex2_b4_bit() == 0
+        {
             sink.record(modbit_addr, modbit_addr + 1,
                 InnerDescription::Misc("4-byte displacement").with_id(sib_start + 0));
             sink.record(sib_start, sib_start + 2,
@@ -4996,19 +5043,28 @@ fn read_sib<
         r |= 0b1000;
     }
     r |= instr.prefixes.rex2_b4_bit();
+    if instr.prefixes.evex_unchecked().apx_b4() {
+        r |= 0b1_0000;
+    }
     instr.regs[1].num = r | (sibbyte & 7);
     let mut r = 0;
     if instr.prefixes.rex_unchecked().x() {
         r = 0b1000;
     }
     r |= instr.prefixes.rex2_x4_bit();
+    if instr.prefixes.evex_unchecked().apx_x4() {
+        r |= 0b1_0000;
+    }
     instr.regs[2].num = r | ((sibbyte >> 3) & 7);
 
     let scale = 1u8 << (sibbyte >> 6);
     instr.scale = scale;
 
     let op_spec = if disp == 0 {
-        if (sibbyte & 7) == 0b101 {
+        if (sibbyte & 7) == 0b0101
+            && !instr.prefixes.evex_unchecked().apx_b4()
+            && instr.prefixes.rex2_b4_bit() == 0
+        {
             sink.record(
                 sib_start,
                 sib_start + 2,
@@ -5085,7 +5141,10 @@ fn read_sib<
         }
 
     } else {
-        if (sibbyte & 7) == 0b101 {
+        if (sibbyte & 7) == 0b0101
+            && !instr.prefixes.evex_unchecked().apx_b4()
+            && instr.prefixes.rex2_b4_bit() == 0
+        {
             sink.record(
                 sib_start,
                 sib_start + 2,
@@ -5199,6 +5258,9 @@ fn read_M<
             instr.regs[1].num |= 0b1000;
         }
         instr.regs[1].num |= instr.prefixes.rex2_b4_bit();
+        if instr.prefixes.evex_unchecked().apx_b4() {
+            instr.regs[1].num |= 0b1_0000;
+        }
         sink.record(
             modrm_start,
             modrm_start + 2,
@@ -5207,7 +5269,10 @@ fn read_M<
         );
 
         if modrm < 0b01_000_000 { // modbits == 0b00
-            if mmm == 5 {
+            if mmm == 5
+                && !instr.prefixes.evex_unchecked().apx_b4()
+                && instr.prefixes.rex2_b4_bit() == 0
+            {
                 sink.record(
                     modrm_start + 6,
                     modrm_start + 7,
@@ -5699,7 +5764,7 @@ fn read_with_annotations<
                             prefixes.set_lock();
                             self.check_lock = true;
                         },
-                        _ => { return self.read_avx_prefixed(b, words, instruction, sink); }
+                        _ => { return self.read_avx_prefixed(b, decoder.apx(), words, instruction, sink); }
                     }
                 }
                 nextb = words.next().ok().ok_or(DecodeError::ExhaustedInput)?;
@@ -5754,7 +5819,7 @@ fn read_with_annotations<
 fn read_avx_prefixed<
     T: Reader<Address<Arch>, Word<Arch>>,
     S: DescriptionSink<FieldDescription>,
->(self, b: u8, words: &mut T, instruction: &mut Instruction, sink: &mut S) -> Result<(), DecodeError> {
+>(self, b: u8, allow_apx: bool, words: &mut T, instruction: &mut Instruction, sink: &mut S) -> Result<(), DecodeError> {
     if instruction.prefixes.vex_invalid() {
         // rex and then vex is invalid! reject it.
         return Err(DecodeError::InvalidPrefixes);
@@ -5800,7 +5865,7 @@ fn read_avx_prefixed<
             InnerDescription::Misc("evex prefix (0x62)")
                 .with_id(words.offset() as u32 * 8 - 8)
         );
-        evex::read_evex(words, instruction, None, sink)?;
+        evex::read_evex(words, instruction, None, allow_apx, sink)?;
     }
     return Ok(());
 }

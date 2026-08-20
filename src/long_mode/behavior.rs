@@ -101,6 +101,28 @@ impl Instruction {
     pub fn behavior<'inst>(&'inst self) -> InstBehavior<'inst> {
         let mut behavior = opcode2behavior(&self.opcode);
 
+        if matches!(self.opcode,
+            Opcode::ADD_NDD | Opcode::OR_NDD | Opcode::ADC_NDD | Opcode::SBB_NDD |
+            Opcode::AND_NDD | Opcode::SUB_NDD | Opcode::XOR_NDD |
+            Opcode::ROL_NDD | Opcode::ROR_NDD | Opcode::RCL_NDD | Opcode::RCR_NDD |
+            Opcode::SHL_NDD | Opcode::SHR_NDD | Opcode::SAR_NDD |
+            Opcode::SHLD_NDD | Opcode::SHRD_NDD | Opcode::NOT_NDD | Opcode::NEG_NDD |
+            Opcode::INC_NDD | Opcode::DEC_NDD | Opcode::IMUL_NDD) {
+            let reads_destination = self.opcode != Opcode::IMUL_NDD || self.operand_count == 2;
+            if !self.nd() && reads_destination {
+                behavior = behavior.set_operand(0, Access::ReadWrite);
+            }
+            if self.nf() {
+                let flags = if matches!(self.opcode,
+                    Opcode::ADC_NDD | Opcode::SBB_NDD | Opcode::RCL_NDD | Opcode::RCR_NDD) {
+                    Access::Read
+                } else {
+                    Access::None
+                };
+                behavior = behavior.set_flags_access(flags);
+            }
+        }
+
         if behavior.is_nontrivial() {
             // mul and imul are incredibly frustrating, with multiple behaviors corresponding to
             // different encodings with different opcode counts. fix up behaviors here..
@@ -3558,7 +3580,7 @@ fn behavior_table_size_is_right() {
 }
 
 /// this table MUST line up with Opcode declaration order in `mod.rs`.
-static TABLE: [BehaviorDigest; 1415] = [
+static TABLE: [BehaviorDigest; 1436] = [
     /* ADD => */ GENERAL_RW_R_FLAGWRITE,
     /* OR => */ GENERAL_RW_R_FLAGWRITE,
     /* ADC => */ GENERAL_RW_R_FLAGRW,
@@ -5879,4 +5901,25 @@ static TABLE: [BehaviorDigest; 1415] = [
             .set_pl_any()
             .set_operand(0, Access::Read)
             .set_implicit_ops(RW_ECX_IDX),
+    /* ADD_NDD => */ GENERAL_W_R_R.set_flags_access(Access::Write),
+    /* OR_NDD => */ GENERAL_W_R_R.set_flags_access(Access::Write),
+    /* ADC_NDD => */ GENERAL_W_R_R.set_flags_access(Access::ReadWrite),
+    /* SBB_NDD => */ GENERAL_W_R_R.set_flags_access(Access::ReadWrite),
+    /* AND_NDD => */ GENERAL_W_R_R.set_flags_access(Access::Write),
+    /* SUB_NDD => */ GENERAL_W_R_R.set_flags_access(Access::Write),
+    /* XOR_NDD => */ GENERAL_W_R_R.set_flags_access(Access::Write),
+    /* ROL_NDD => */ GENERAL_W_R_R.set_flags_access(Access::Write),
+    /* ROR_NDD => */ GENERAL_W_R_R.set_flags_access(Access::Write),
+    /* RCL_NDD => */ GENERAL_W_R_R.set_flags_access(Access::ReadWrite),
+    /* RCR_NDD => */ GENERAL_W_R_R.set_flags_access(Access::ReadWrite),
+    /* SHL_NDD => */ GENERAL_W_R_R.set_flags_access(Access::Write),
+    /* SHR_NDD => */ GENERAL_W_R_R.set_flags_access(Access::Write),
+    /* SAR_NDD => */ GENERAL_W_R_R.set_flags_access(Access::Write),
+    /* SHLD_NDD => */ GENERAL_W_R_R.set_operand(3, Access::Read).set_flags_access(Access::Write),
+    /* SHRD_NDD => */ GENERAL_W_R_R.set_operand(3, Access::Read).set_flags_access(Access::Write),
+    /* NOT_NDD => */ GENERAL_W_R,
+    /* NEG_NDD => */ GENERAL_W_R.set_flags_access(Access::Write),
+    /* INC_NDD => */ GENERAL_W_R.set_flags_access(Access::Write),
+    /* DEC_NDD => */ GENERAL_W_R.set_flags_access(Access::Write),
+    /* IMUL_NDD => */ GENERAL_W_R_R.set_flags_access(Access::Write),
 ];

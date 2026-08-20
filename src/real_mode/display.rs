@@ -2144,6 +2144,9 @@ const MNEMONICS: &[&'static str] = &[
     "pushad",
     "popad",
     "jecxz",
+    "add", "or", "adc", "sbb", "and", "sub", "xor",
+    "rol", "ror", "rcl", "rcr", "shl", "shr", "sar",
+    "shld", "shrd", "not", "neg", "inc", "dec", "imul",
 ];
 
 impl Opcode {

@@ -13,7 +13,7 @@ use yaxpeax_arch::annotation::DescriptionSink;
 pub(crate) fn read_evex<
     T: Reader<<Arch as yaxpeax_arch::Arch>::Address, <Arch as yaxpeax_arch::Arch>::Word>,
     S: DescriptionSink<FieldDescription>,
->(words: &mut T, instruction: &mut Instruction, evex_byte_one: Option<u8>, sink: &mut S) -> Result<(), DecodeError> {
+>(words: &mut T, instruction: &mut Instruction, evex_byte_one: Option<u8>, allow_apx: bool, sink: &mut S) -> Result<(), DecodeError> {
     let evex_byte_one = if let Some(b) = evex_byte_one {
       b
     } else {
@@ -34,8 +34,11 @@ pub(crate) fn read_evex<
         })
             .with_id(evex_start + 1)
     );
-    if evex_byte_one & 0x0c != 0 {
-        // the two bits above `m` are reserved and must be 0
+    let m = evex_byte_one & 0x07;
+    if m == 4 && !allow_apx {
+        return Err(DecodeError::InvalidOpcode);
+    }
+    if m != 4 && evex_byte_one & 0x0c != 0 {
         return Err(DecodeError::InvalidOpcode);
     }
     sink.record(
@@ -44,7 +47,7 @@ pub(crate) fn read_evex<
         InnerDescription::Misc("reserved bit pattern in evex prefix")
             .with_id(evex_start + 0)
     );
-    if evex_byte_two & 0x04 == 0 {
+    if m != 4 && evex_byte_two & 0x04 == 0 {
         // the one bit above `p` is reserved and must be 1
         return Err(DecodeError::InvalidOpcode);
     }
@@ -54,7 +57,6 @@ pub(crate) fn read_evex<
         InnerDescription::Misc("reserved bit pattern in evex prefix")
             .with_id(evex_start + 0)
     );
-    let m = evex_byte_one & 0x03;
     sink.record(
         evex_start + 0,
         evex_start + 1,
@@ -62,11 +64,13 @@ pub(crate) fn read_evex<
             0b00 => "evex.m indicates no opcode escape (invalid)",
             0b01 => "evex.m indicates opcode escape `0f`",
             0b10 => "evex.m indicates opcode escape `0f38`",
-            _ => "evex.m indicates opcode escape `0f3a`",
+            0b011 => "evex.m indicates opcode escape `0f3a`",
+            0b100 => "evex.m indicates APX MAP4",
+            _ => "evex.m is reserved",
         })
             .with_id(evex_start + 0)
     );
-    if m == 0 {
+    if m == 0 || m > 4 {
         return Err(DecodeError::InvalidOpcode);
     }
     let m = m - 1;
@@ -194,13 +198,14 @@ pub(crate) fn read_evex<
               .with_id(evex_start + 24)
       );
       read_evex_operands(words, instruction, operand_code, sink)?;
-      if instruction.prefixes.evex_unchecked().rp() {
+      let is_map4 = m == 3;
+      if !is_map4 && instruction.prefixes.evex_unchecked().rp() {
         instruction.regs[0].num |= 0b10000;
         if ![RegisterBank::X, RegisterBank::Y, RegisterBank::Z].contains(&instruction.regs[0].bank) {
           return Err(DecodeError::InvalidOperand);
         }
       }
-      if instruction.prefixes.evex_unchecked().vex().x() {
+      if !is_map4 && instruction.prefixes.evex_unchecked().vex().x() {
         if instruction.operands.contains(&OperandSpec::RegMMM) {
           instruction.regs[1].num |= 0b10000;
           if ![RegisterBank::X, RegisterBank::Y, RegisterBank::Z].contains(&instruction.regs[1].bank) {
@@ -223,6 +228,10 @@ pub(crate) fn read_evex<
               .with_id(evex_start + 11)
       );
       if instruction.prefixes.evex_unchecked().vex().compressed_disp() {
+        if is_map4 {
+          instruction.prefixes.apply_compressed_disp(false);
+          return Ok(());
+        }
         let overridden_size = match instruction.opcode {
           Opcode::VPEXPANDB => Some(1),
           Opcode::VPEXPANDW => Some(2),
@@ -386,11 +395,366 @@ fn set_reg_sizes_from_ll(inst: &mut Instruction) -> Result<(), DecodeError> {
   Ok(())
 }
 
+#[derive(Copy, Clone)]
+enum ApxSize { Byte, Word, DwordQword }
+
+impl ApxSize {
+  fn resolve(self, inst: &Instruction) -> Result<(RegisterBank, u8), DecodeError> {
+    match self {
+      ApxSize::Byte => {
+        ensure_W(inst, 0)?;
+        Ok((APX_GPR_RB, 1))
+      }
+      ApxSize::Word => {
+        ensure_W(inst, 0)?;
+        Ok((RegisterBank::W, 2))
+      }
+      ApxSize::DwordQword if inst.prefixes.evex_unchecked().vex().w() => Ok((APX_GPR_Q, 8)),
+      ApxSize::DwordQword => Ok((RegisterBank::D, 4)),
+    }
+  }
+}
+
+fn apx_validate(inst: &Instruction) -> Result<(), DecodeError> {
+  let evex = inst.prefixes.evex_unchecked();
+  if evex.mask_reg() & 3 != 0 || evex.merge() || evex.vex().l() || evex.lp() {
+    Err(DecodeError::InvalidOperand)
+  } else {
+    Ok(())
+  }
+}
+
+fn apx_set_rrr(inst: &mut Instruction, modrm: u8, bank: RegisterBank) {
+  let evex = inst.prefixes.evex_unchecked();
+  inst.regs[0] = RegSpec {
+    bank,
+    num: ((modrm >> 3) & 7)
+      | if evex.vex().r() { 8 } else { 0 }
+      | if evex.rp() { 16 } else { 0 },
+  };
+}
+
+fn apx_read_e<
+  T: Reader<<Arch as yaxpeax_arch::Arch>::Address, <Arch as yaxpeax_arch::Arch>::Word>,
+  S: DescriptionSink<FieldDescription>,
+>(words: &mut T, inst: &mut Instruction, modrm: u8, bank: RegisterBank, sink: &mut S) -> Result<OperandSpec, DecodeError> {
+  let operand = read_E_vex(words, inst, modrm, bank, sink)?;
+  let evex = inst.prefixes.evex_unchecked();
+  if evex.apx_b4() {
+    inst.regs[1].num |= 16;
+  }
+  if evex.apx_x4() && matches!(operand,
+      OperandSpec::MemIndexScale | OperandSpec::MemIndexScaleDisp |
+      OperandSpec::MemBaseIndexScale | OperandSpec::MemBaseIndexScaleDisp) {
+    inst.regs[2].num |= 16;
+  }
+  Ok(operand)
+}
+
+fn apx_set_mem_size(inst: &mut Instruction, operand: OperandSpec, bank: RegisterBank, size: u8) {
+  if operand == OperandSpec::RegMMM {
+    inst.regs[1].bank = bank;
+    inst.mem_size = 0;
+  } else {
+    inst.mem_size = size;
+  }
+}
+
+fn apx_require_nd0_vvvv(inst: &Instruction) -> Result<(), DecodeError> {
+  if inst.regs[3].num == 0 { Ok(()) } else { Err(DecodeError::InvalidOperand) }
+}
+
+fn apx_finish_binary(inst: &mut Instruction, operand: OperandSpec, bank: RegisterBank, size: u8, rm_first: bool) -> Result<(), DecodeError> {
+  apx_set_mem_size(inst, operand, bank, size);
+  if inst.prefixes.evex_unchecked().apx_ndd() {
+    inst.regs[3].bank = bank;
+    inst.operands[0] = OperandSpec::RegVex;
+    if rm_first {
+      inst.operands[1] = operand;
+      inst.operands[2] = OperandSpec::RegRRR;
+    } else {
+      inst.operands[1] = OperandSpec::RegRRR;
+      inst.operands[2] = operand;
+    }
+    inst.operand_count = 3;
+  } else {
+    apx_require_nd0_vvvv(inst)?;
+    if rm_first {
+      inst.operands[0] = operand;
+      inst.operands[1] = OperandSpec::RegRRR;
+    } else {
+      inst.operands[0] = OperandSpec::RegRRR;
+      inst.operands[1] = operand;
+    }
+    inst.operand_count = 2;
+  }
+  Ok(())
+}
+
+fn apx_patch_group_opcode(inst: &mut Instruction, modrm: u8) -> Result<(), DecodeError> {
+  inst.opcode = match (modrm >> 3) & 7 {
+    0 => Opcode::ADD_NDD, 1 => Opcode::OR_NDD, 2 => Opcode::ADC_NDD,
+    3 => Opcode::SBB_NDD, 4 => Opcode::AND_NDD, 5 => Opcode::SUB_NDD,
+    6 => Opcode::XOR_NDD, _ => return Err(DecodeError::InvalidOpcode),
+  };
+  Ok(())
+}
+
+fn apx_patch_shift_opcode(inst: &mut Instruction, modrm: u8) {
+  inst.opcode = match (modrm >> 3) & 7 {
+    0 => Opcode::ROL_NDD, 1 => Opcode::ROR_NDD, 2 => Opcode::RCL_NDD,
+    3 => Opcode::RCR_NDD, 4 | 6 => Opcode::SHL_NDD,
+    5 => Opcode::SHR_NDD, _ => Opcode::SAR_NDD,
+  };
+}
+
+fn apx_finish_unary(inst: &mut Instruction, operand: OperandSpec, bank: RegisterBank, size: u8) -> Result<(), DecodeError> {
+  apx_set_mem_size(inst, operand, bank, size);
+  if inst.prefixes.evex_unchecked().apx_ndd() {
+    inst.regs[3].bank = bank;
+    inst.operands[0] = OperandSpec::RegVex;
+    inst.operands[1] = operand;
+    inst.operand_count = 2;
+  } else {
+    apx_require_nd0_vvvv(inst)?;
+    inst.operands[0] = operand;
+    inst.operand_count = 1;
+  }
+  Ok(())
+}
+
+fn apx_finish_imul(inst: &mut Instruction, operand: OperandSpec, bank: RegisterBank, size: u8, imm: Option<OperandSpec>) -> Result<(), DecodeError> {
+  apx_set_mem_size(inst, operand, bank, size);
+  if inst.prefixes.evex_unchecked().apx_ndd() {
+    inst.regs[3].bank = bank;
+    inst.operands[0] = OperandSpec::RegVex;
+    if let Some(imm) = imm {
+      inst.operands[1] = operand;
+      inst.operands[2] = imm;
+    } else {
+      inst.operands[1] = OperandSpec::RegRRR;
+      inst.operands[2] = operand;
+    }
+    inst.operand_count = 3;
+  } else {
+    apx_require_nd0_vvvv(inst)?;
+    inst.operands[0] = OperandSpec::RegRRR;
+    inst.operands[1] = operand;
+    if let Some(imm) = imm {
+      inst.operands[2] = imm;
+      inst.operand_count = 3;
+    } else {
+      inst.operand_count = 2;
+    }
+  }
+  Ok(())
+}
+
+fn read_apx_operands<
+  T: Reader<<Arch as yaxpeax_arch::Arch>::Address, <Arch as yaxpeax_arch::Arch>::Word>,
+  S: DescriptionSink<FieldDescription>,
+>(words: &mut T, inst: &mut Instruction, code: generated::EVEXOperandCode, sink: &mut S) -> Result<(), DecodeError> {
+  use generated::EVEXOperandCode::*;
+  apx_validate(inst)?;
+  let (size, rm_first) = match code {
+    ApxBinaryRmReg8 => (Some(ApxSize::Byte), true),
+    ApxBinaryRegRm8 => (Some(ApxSize::Byte), false),
+    ApxBinaryRmReg16 => (Some(ApxSize::Word), true),
+    ApxBinaryRegRm16 => (Some(ApxSize::Word), false),
+    ApxBinaryRmReg32_64 => (Some(ApxSize::DwordQword), true),
+    ApxBinaryRegRm32_64 => (Some(ApxSize::DwordQword), false),
+    _ => (None, false),
+  };
+  if let Some(size) = size {
+    let (bank, bytes) = size.resolve(inst)?;
+    let modrm = read_modrm(words)?;
+    apx_set_rrr(inst, modrm, bank);
+    let operand = apx_read_e(words, inst, modrm, bank, sink)?;
+    return apx_finish_binary(inst, operand, bank, bytes, rm_first);
+  }
+
+  let immediate = match code {
+    ApxGroup1Imm8 => Some((ApxSize::Byte, 1, OperandSpec::ImmI8)),
+    ApxGroup1Imm16 => Some((ApxSize::Word, 2, OperandSpec::ImmI16)),
+    ApxGroup1Imm32_64 => Some((ApxSize::DwordQword, 4, OperandSpec::ImmI32)),
+    ApxGroup1Imm8Sign16 => Some((ApxSize::Word, 1, OperandSpec::ImmI8)),
+    ApxGroup1Imm8Sign32_64 => Some((ApxSize::DwordQword, 1, OperandSpec::ImmI8)),
+    _ => None,
+  };
+  if let Some((size, imm_bytes, imm_spec)) = immediate {
+    let (bank, bytes) = size.resolve(inst)?;
+    let modrm = read_modrm(words)?;
+    apx_patch_group_opcode(inst, modrm)?;
+    let operand = apx_read_e(words, inst, modrm, bank, sink)?;
+    inst.imm = read_imm_unsigned(words, imm_bytes)?;
+    apx_set_mem_size(inst, operand, bank, bytes);
+    if inst.prefixes.evex_unchecked().apx_ndd() {
+      inst.regs[3].bank = bank;
+      inst.operands[0] = OperandSpec::RegVex;
+      inst.operands[1] = operand;
+      inst.operands[2] = imm_spec;
+      inst.operand_count = 3;
+    } else {
+      apx_require_nd0_vvvv(inst)?;
+      inst.operands[0] = operand;
+      inst.operands[1] = imm_spec;
+      inst.operand_count = 2;
+    }
+    return Ok(());
+  }
+
+  let shift = match code {
+    ApxShiftImm8 => Some((ApxSize::Byte, Some(1), OperandSpec::ImmU8)),
+    ApxShiftImm16 => Some((ApxSize::Word, Some(1), OperandSpec::ImmU8)),
+    ApxShiftImm32_64 => Some((ApxSize::DwordQword, Some(1), OperandSpec::ImmU8)),
+    ApxShiftOne8 => Some((ApxSize::Byte, Some(0), OperandSpec::ImmU8)),
+    ApxShiftOne16 => Some((ApxSize::Word, Some(0), OperandSpec::ImmU8)),
+    ApxShiftOne32_64 => Some((ApxSize::DwordQword, Some(0), OperandSpec::ImmU8)),
+    ApxShiftCl8 => Some((ApxSize::Byte, None, OperandSpec::RegCL)),
+    ApxShiftCl16 => Some((ApxSize::Word, None, OperandSpec::RegCL)),
+    ApxShiftCl32_64 => Some((ApxSize::DwordQword, None, OperandSpec::RegCL)),
+    _ => None,
+  };
+  if let Some((size, immediate, count_spec)) = shift {
+    let (bank, bytes) = size.resolve(inst)?;
+    let modrm = read_modrm(words)?;
+    apx_patch_shift_opcode(inst, modrm);
+    let operand = apx_read_e(words, inst, modrm, bank, sink)?;
+    if let Some(read) = immediate {
+      inst.imm = if read == 0 { 1 } else { read_imm_unsigned(words, read)? };
+    }
+    apx_set_mem_size(inst, operand, bank, bytes);
+    if inst.prefixes.evex_unchecked().apx_ndd() {
+      inst.regs[3].bank = bank;
+      inst.operands[0] = OperandSpec::RegVex;
+      inst.operands[1] = operand;
+      inst.operands[2] = count_spec;
+      inst.operand_count = 3;
+    } else {
+      apx_require_nd0_vvvv(inst)?;
+      inst.operands[0] = operand;
+      inst.operands[1] = count_spec;
+      inst.operand_count = 2;
+    }
+    return Ok(());
+  }
+
+  let double_shift = match code {
+    ApxDoubleShiftImm16 => Some((ApxSize::Word, true)),
+    ApxDoubleShiftImm32_64 => Some((ApxSize::DwordQword, true)),
+    ApxDoubleShiftCl16 => Some((ApxSize::Word, false)),
+    ApxDoubleShiftCl32_64 => Some((ApxSize::DwordQword, false)),
+    _ => None,
+  };
+  if let Some((size, immediate)) = double_shift {
+    let (bank, bytes) = size.resolve(inst)?;
+    let modrm = read_modrm(words)?;
+    apx_set_rrr(inst, modrm, bank);
+    let operand = apx_read_e(words, inst, modrm, bank, sink)?;
+    let count = if immediate {
+      inst.imm = read_imm_unsigned(words, 1)?;
+      OperandSpec::ImmU8
+    } else { OperandSpec::RegCL };
+    apx_set_mem_size(inst, operand, bank, bytes);
+    if inst.prefixes.evex_unchecked().apx_ndd() {
+      inst.regs[3].bank = bank;
+      inst.operands[0] = OperandSpec::RegVex;
+      inst.operands[1] = operand;
+      inst.operands[2] = OperandSpec::RegRRR;
+      inst.operands[3] = count;
+      inst.operand_count = 4;
+    } else {
+      apx_require_nd0_vvvv(inst)?;
+      inst.operands[0] = operand;
+      inst.operands[1] = OperandSpec::RegRRR;
+      inst.operands[2] = count;
+      inst.operand_count = 3;
+    }
+    return Ok(());
+  }
+
+  let unary_size = match code {
+    ApxUnaryNot8 | ApxUnaryInc8 => Some(ApxSize::Byte),
+    ApxUnaryNot16 | ApxUnaryInc16 => Some(ApxSize::Word),
+    ApxUnaryNot32_64 | ApxUnaryInc32_64 => Some(ApxSize::DwordQword),
+    _ => None,
+  };
+  if let Some(size) = unary_size {
+    let (bank, bytes) = size.resolve(inst)?;
+    let modrm = read_modrm(words)?;
+    let inc_group = matches!(code, ApxUnaryInc8 | ApxUnaryInc16 | ApxUnaryInc32_64);
+    inst.opcode = match ((modrm >> 3) & 7, inc_group) {
+      (2, false) => Opcode::NOT_NDD, (3, false) => Opcode::NEG_NDD,
+      (0, true) => Opcode::INC_NDD, (1, true) => Opcode::DEC_NDD,
+      _ => return Err(DecodeError::InvalidOpcode),
+    };
+    let operand = apx_read_e(words, inst, modrm, bank, sink)?;
+    return apx_finish_unary(inst, operand, bank, bytes);
+  }
+
+  let imul = match code {
+    ApxImulRegRm16 => Some((ApxSize::Word, 0, None)),
+    ApxImulRegRm32_64 => Some((ApxSize::DwordQword, 0, None)),
+    ApxImulImm16 => Some((ApxSize::Word, 2, Some(OperandSpec::ImmI16))),
+    ApxImulImm32_64 => Some((ApxSize::DwordQword, 4, Some(OperandSpec::ImmI32))),
+    ApxImulImm8_16 => Some((ApxSize::Word, 1, Some(OperandSpec::ImmI8))),
+    ApxImulImm8_32_64 => Some((ApxSize::DwordQword, 1, Some(OperandSpec::ImmI8))),
+    _ => None,
+  };
+  if let Some((size, imm_bytes, imm_spec)) = imul {
+    let (bank, bytes) = size.resolve(inst)?;
+    let modrm = read_modrm(words)?;
+    apx_set_rrr(inst, modrm, bank);
+    let operand = apx_read_e(words, inst, modrm, bank, sink)?;
+    if imm_bytes != 0 { inst.imm = read_imm_unsigned(words, imm_bytes)?; }
+    return apx_finish_imul(inst, operand, bank, bytes, imm_spec);
+  }
+  Err(DecodeError::InvalidOpcode)
+}
+
 pub(crate) fn read_evex_operands<
   T: Reader<<Arch as yaxpeax_arch::Arch>::Address, <Arch as yaxpeax_arch::Arch>::Word>,
     S: DescriptionSink<FieldDescription>,
 >(words: &mut T, instruction: &mut Instruction, operand_code: generated::EVEXOperandCode, sink: &mut S) -> Result<(), DecodeError> {
   match operand_code {
+    code @ (
+      generated::EVEXOperandCode::ApxBinaryRmReg8 |
+      generated::EVEXOperandCode::ApxBinaryRegRm8 |
+      generated::EVEXOperandCode::ApxBinaryRmReg16 |
+      generated::EVEXOperandCode::ApxBinaryRegRm16 |
+      generated::EVEXOperandCode::ApxBinaryRmReg32_64 |
+      generated::EVEXOperandCode::ApxBinaryRegRm32_64 |
+      generated::EVEXOperandCode::ApxGroup1Imm8 |
+      generated::EVEXOperandCode::ApxGroup1Imm16 |
+      generated::EVEXOperandCode::ApxGroup1Imm32_64 |
+      generated::EVEXOperandCode::ApxGroup1Imm8Sign16 |
+      generated::EVEXOperandCode::ApxGroup1Imm8Sign32_64 |
+      generated::EVEXOperandCode::ApxShiftImm8 |
+      generated::EVEXOperandCode::ApxShiftImm16 |
+      generated::EVEXOperandCode::ApxShiftImm32_64 |
+      generated::EVEXOperandCode::ApxShiftOne8 |
+      generated::EVEXOperandCode::ApxShiftOne16 |
+      generated::EVEXOperandCode::ApxShiftOne32_64 |
+      generated::EVEXOperandCode::ApxShiftCl8 |
+      generated::EVEXOperandCode::ApxShiftCl16 |
+      generated::EVEXOperandCode::ApxShiftCl32_64 |
+      generated::EVEXOperandCode::ApxDoubleShiftImm16 |
+      generated::EVEXOperandCode::ApxDoubleShiftImm32_64 |
+      generated::EVEXOperandCode::ApxDoubleShiftCl16 |
+      generated::EVEXOperandCode::ApxDoubleShiftCl32_64 |
+      generated::EVEXOperandCode::ApxUnaryNot8 |
+      generated::EVEXOperandCode::ApxUnaryNot16 |
+      generated::EVEXOperandCode::ApxUnaryNot32_64 |
+      generated::EVEXOperandCode::ApxUnaryInc8 |
+      generated::EVEXOperandCode::ApxUnaryInc16 |
+      generated::EVEXOperandCode::ApxUnaryInc32_64 |
+      generated::EVEXOperandCode::ApxImulRegRm16 |
+      generated::EVEXOperandCode::ApxImulRegRm32_64 |
+      generated::EVEXOperandCode::ApxImulImm16 |
+      generated::EVEXOperandCode::ApxImulImm32_64 |
+      generated::EVEXOperandCode::ApxImulImm8_16 |
+      generated::EVEXOperandCode::ApxImulImm8_32_64
+    ) => return read_apx_operands(words, instruction, code, sink),
     generated::EVEXOperandCode::Gm_V_E_LL_imm8_sae_bcast => {
       check_mask_reg(instruction)?;
 

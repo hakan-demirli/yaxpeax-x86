@@ -108,6 +108,16 @@ macro_rules! gen_isa_settings {
         /// optionally reject or reinterpret instruction according to settings for this decode
         /// operation.
         pub(crate) fn revise_instruction(settings: &$featureful_decoder, inst: &mut $inst_ty) -> Result<(), $decode_err> {
+            if matches!(inst.opcode,
+                <$opcode>::ADD_NDD | <$opcode>::OR_NDD | <$opcode>::ADC_NDD |
+                <$opcode>::SBB_NDD | <$opcode>::AND_NDD | <$opcode>::SUB_NDD |
+                <$opcode>::XOR_NDD | <$opcode>::ROL_NDD | <$opcode>::ROR_NDD |
+                <$opcode>::RCL_NDD | <$opcode>::RCR_NDD | <$opcode>::SHL_NDD |
+                <$opcode>::SHR_NDD | <$opcode>::SAR_NDD | <$opcode>::SHLD_NDD |
+                <$opcode>::SHRD_NDD | <$opcode>::NOT_NDD | <$opcode>::NEG_NDD |
+                <$opcode>::INC_NDD | <$opcode>::DEC_NDD | <$opcode>::IMUL_NDD) {
+                return if settings.apx() { Ok(()) } else { Err(<$decode_err>::InvalidOpcode) };
+            }
             if inst.prefixes.evex().is_some() {
                 // TODO: this happens to be the set of features on a Zen 5 processor..
                 let avx512_baseline = settings.avx512_f()

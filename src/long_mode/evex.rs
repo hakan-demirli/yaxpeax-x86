@@ -10,5 +10,8 @@ fn isa_has_qwords() -> bool {
     true
 }
 
+const APX_GPR_Q: RegisterBank = RegisterBank::Q;
+const APX_GPR_RB: RegisterBank = RegisterBank::rB;
+
 include!("../shared/generated_evex.in");
 include!("../shared/evex.in");

@@ -576,6 +576,7 @@ impl Operand {
             OperandSpec::Reg4 => {
                 Operand::Register { reg: RegSpec { num: inst.imm as u8, bank: inst.regs[3].bank }}
             }
+            OperandSpec::RegCL => Operand::Register { reg: RegSpec::cl() },
             OperandSpec::ImmI8 => Operand::ImmediateI8 { imm: inst.imm as i8 },
             OperandSpec::ImmU8 => Operand::ImmediateU8 { imm: inst.imm as u8 },
             OperandSpec::ImmI16 => Operand::ImmediateI16 { imm: inst.imm as i16 },
@@ -2527,6 +2528,28 @@ pub enum Opcode {
 
     // likewise with alternate-size jecxz/jcxz..
     JCXZ,
+
+    ADD_NDD,
+    OR_NDD,
+    ADC_NDD,
+    SBB_NDD,
+    AND_NDD,
+    SUB_NDD,
+    XOR_NDD,
+    ROL_NDD,
+    ROR_NDD,
+    RCL_NDD,
+    RCR_NDD,
+    SHL_NDD,
+    SHR_NDD,
+    SAR_NDD,
+    SHLD_NDD,
+    SHRD_NDD,
+    NOT_NDD,
+    NEG_NDD,
+    INC_NDD,
+    DEC_NDD,
+    IMUL_NDD,
 }
 
 impl PartialEq for Instruction {
@@ -2650,6 +2673,7 @@ enum OperandSpec {
     // the register selected by a handful of avx2 vex-coded instructions,
     // stuffed in imm4.
     Reg4 = 0x04,
+    RegCL = 0x0d,
     ImmI8 = 0x05,
     ImmI16 = 0x06,
     ImmI32 = 0x07,
@@ -3042,6 +3066,7 @@ impl Instruction {
             OperandSpec::Reg4 => {
                 visitor.visit_reg(RegSpec { num: self.imm as u8, bank: self.regs[3].bank })
             }
+            OperandSpec::RegCL => visitor.visit_reg(RegSpec::cl()),
             OperandSpec::Deref => {
                 visitor.visit_deref(self.regs[1])
             }
@@ -3367,6 +3392,7 @@ impl Instruction {
 struct EvexData {
     // data: present, z, b, Lp, Rp. aaa
     bits: u8,
+    apx: u8,
 }
 
 /// the prefixes on an instruction.
@@ -3414,6 +3440,10 @@ impl PrefixEvex {
     pub fn rp(&self) -> bool {
         self.evex_data.rp()
     }
+    fn apx_map4(&self) -> bool { self.evex_data.apx & 4 != 0 }
+    fn apx_ndd(&self) -> bool { self.apx_map4() && self.evex_data.b() }
+    fn apx_b4(&self) -> bool { self.apx_map4() && self.evex_data.apx & 1 != 0 }
+    fn apx_x4(&self) -> bool { self.apx_map4() && self.evex_data.apx & 2 != 0 }
 }
 
 /// bits specified in an avx/avx2 [`vex`](https://en.wikipedia.org/wiki/VEX_prefix) prefix, `L`, `W`, `R`, `X`, and `B`.
@@ -3447,7 +3477,7 @@ impl Prefixes {
             bits: bits,
             vex: PrefixVex { bits: 0 },
             segment: Segment::DS,
-            evex_data: EvexData { bits: 0 },
+            evex_data: EvexData { bits: 0, apx: 0 },
         }
     }
     fn vex_from(&mut self, bits: u8) {
@@ -3590,6 +3620,9 @@ impl Prefixes {
         let z = (b3 & 0x80) >> 7;
         let b = (b3 & 0x10) >> 4;
         self.evex_data.from(rp, lp, z, b, aaa);
+        self.evex_data.apx = (b1 >> 3) & 1
+            | (((b2 >> 2) & 1) ^ 1) << 1
+            | u8::from(b1 & 0b111 == 4) << 2;
     }
 }
 
@@ -9056,7 +9089,7 @@ fn read_operands<
                         InnerDescription::Misc("evex prefix (0x62)")
                             .with_id(words.offset() as u32 * 8 - 16)
                     );
-                    evex::read_evex(words, instruction, Some(modrm), sink)?;
+                    evex::read_evex(words, instruction, Some(modrm), false, sink)?;
                 }
             }
         }
