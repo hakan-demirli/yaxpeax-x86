@@ -807,6 +807,7 @@ const MNEMONICS: &[&'static str] = &[
     "call",
     "callf",
     "jmp",
+    "jmpabs",
     "jmpf",
     "push",
     "pop",
@@ -2808,6 +2809,7 @@ impl <T: fmt::Write, Y: YaxColors> Colorize<T, Y> for Opcode {
             Opcode::CALL |
             Opcode::CALLF |
             Opcode::JMP |
+            Opcode::JMPABS |
             Opcode::JMPF |
             Opcode::JO |
             Opcode::JNO |
@@ -4658,7 +4660,7 @@ pub(crate) fn format_c<T: DisplaySink, R: DisplayRules<T>>(instr: &Instruction, 
             instr.visit_operand(0, &mut displayer)?;
             displayer.f.write_str("--")?;
         }
-        Opcode::JMP => {
+        Opcode::JMP | Opcode::JMPABS => {
             displayer.f.write_str("jmp ")?;
             write_jmp_operand(instr, 0, rules, displayer.f)?;
         },

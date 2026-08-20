@@ -3558,7 +3558,7 @@ fn behavior_table_size_is_right() {
 }
 
 /// this table MUST line up with Opcode declaration order in `mod.rs`.
-static TABLE: [BehaviorDigest; 1414] = [
+static TABLE: [BehaviorDigest; 1415] = [
     /* ADD => */ GENERAL_RW_R_FLAGWRITE,
     /* OR => */ GENERAL_RW_R_FLAGWRITE,
     /* ADC => */ GENERAL_RW_R_FLAGRW,
@@ -3668,6 +3668,10 @@ static TABLE: [BehaviorDigest; 1414] = [
             .set_pl_any()
             .set_operand(0, Access::Read),
     /* JMP => */ BehaviorDigest::empty()
+            .set_implicit_ops(JMP_OPS_IDX)
+            .set_pl_any()
+            .set_operand(0, Access::Read),
+    /* JMPABS => */ BehaviorDigest::empty()
             .set_implicit_ops(JMP_OPS_IDX)
             .set_pl_any()
             .set_operand(0, Access::Read),

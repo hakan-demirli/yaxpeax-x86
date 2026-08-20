@@ -675,6 +675,7 @@ impl Operand {
             OperandSpec::ImmU16 => Operand::ImmediateU16 { imm: inst.imm as u16 },
             OperandSpec::ImmI32 => Operand::ImmediateI32 { imm: inst.imm as i32 },
             OperandSpec::ImmI64 => Operand::ImmediateI64 { imm: inst.imm as i64 },
+            OperandSpec::ImmU64 => Operand::ImmediateU64 { imm: inst.imm },
             OperandSpec::ImmInDispField => Operand::ImmediateU16 { imm: inst.disp as u16 },
             OperandSpec::DispU32 => Operand::AbsoluteU32 { addr: inst.disp as u32 },
             OperandSpec::DispU64 => Operand::AbsoluteU64 { addr: inst.disp as u64 },
@@ -1231,6 +1232,7 @@ pub enum Opcode {
     CALL,
     CALLF,
     JMP,
+    JMPABS,
     JMPF,
     PUSH,
     POP,
@@ -2763,6 +2765,7 @@ enum OperandSpec {
     ImmI64 = 0x08,
     ImmU8 = 0x09,
     ImmU16 = 0x0a,
+    ImmU64 = 0x0c,
     // ENTER is a two-immediate instruction, where the first immediate is stored in the disp field.
     // for this case, a second immediate-style operand is needed.
     // turns out `insertq` and `extrq` are also two-immediate instructions, so this is generalized
@@ -3221,6 +3224,7 @@ impl Instruction {
             OperandSpec::ImmU16 => visitor.visit_u16(self.imm as u16),
             OperandSpec::ImmI32 => visitor.visit_i32(self.imm as i32),
             OperandSpec::ImmI64 => visitor.visit_i64(self.imm as i64),
+            OperandSpec::ImmU64 => visitor.visit_u64(self.imm),
             OperandSpec::ImmInDispField => visitor.visit_u16(self.disp as u16),
             OperandSpec::DispU32 => visitor.visit_abs_u32(self.disp as u32),
             OperandSpec::DispU64 => visitor.visit_abs_u64(self.disp as u64),
@@ -4176,6 +4180,7 @@ enum OperandCase {
     ModRM_0xf30f38fb,
     ModRM_0xf30f3af0,
     CXZ,
+    JmpAbs,
 }
 
 #[allow(non_camel_case_types)]
@@ -4208,6 +4213,7 @@ enum OperandCode {
     PushIbs = OperandCodeBuilder::new().operand_case(OperandCase::PushIbs).bits(),
     PushIvs = OperandCodeBuilder::new().operand_case(OperandCase::PushIvs).bits(),
     Jvds = OperandCodeBuilder::new().only_imm().operand_case(OperandCase::Jvds).bits(),
+    JmpAbs = OperandCodeBuilder::new().operand_case(OperandCase::JmpAbs).bits(),
     Yv_Xv = OperandCodeBuilder::new().operand_case(OperandCase::Yv_Xv).bits(),
 
     x87_d8 = OperandCodeBuilder::new().operand_case(OperandCase::x87_d8).bits(),
@@ -5583,7 +5589,9 @@ fn read_with_annotations<
                 if rex2_opcode_is_reserved(prefixes.rex2_map(), opcode) {
                     return Err(DecodeError::InvalidOpcode);
                 }
-                record = if prefixes.rex2_map() == 0 {
+                record = if prefixes.rex2_map() == 0 && opcode == 0xa1 {
+                    OpcodeRecord::new(Interpretation::Instruction(Opcode::JMPABS), OperandCode::JmpAbs)
+                } else if prefixes.rex2_map() == 0 {
                     OPCODES[opcode as usize]
                 } else {
                     self.read_0f_opcode(opcode, prefixes)
@@ -6824,6 +6832,17 @@ fn read_operands<
             instruction.operands[0] = OperandSpec::Nothing;
             instruction.operand_count = 0;
             return Ok(());
+        },
+        OperandCase::JmpAbs => {
+            instruction.imm = read_imm_unsigned(words, 8)?;
+            sink.record(
+                words.offset() as u32 * 8 - 64,
+                words.offset() as u32 * 8 - 1,
+                InnerDescription::Number("8-byte immediate", instruction.imm as i64)
+                    .with_id(words.offset() as u32 * 8 - 64),
+            );
+            instruction.operands[0] = OperandSpec::ImmU64;
+            instruction.operand_count = 1;
         },
         OperandCase::Ed_G_xmm => {
             instruction.regs[0].bank = RegisterBank::X;
@@ -10109,7 +10128,7 @@ fn read_imm_unsigned<T: Reader<Address<Arch>, Word<Arch>>>(bytes: &mut T, width:
 #[inline]
 fn rex2_opcode_is_reserved(map: u8, opcode: u8) -> bool {
     match map {
-        0 => matches!(opcode >> 4, 0x4 | 0x7 | 0xa | 0xe),
+        0 => opcode != 0xa1 && matches!(opcode >> 4, 0x4 | 0x7 | 0xa | 0xe),
         1 => matches!(opcode >> 4, 0x3 | 0x8),
         _ => true,
     }

@@ -3508,6 +3508,7 @@ mod prefixed_0f {
 
 mod apx_rex2 {
     use crate::long_mode::{TestCase, run_test};
+    use yaxpeax_x86::long_mode::{DecodeError, InstDecoder, Opcode, Operand};
 
     const CASES: &'static [TestCase] = &[
         testcase!(features { APX: true } &[0xd5, 0x50, 0x89, 0xc1], "mov r17d, r16d"),
@@ -3547,6 +3548,10 @@ mod apx_rex2 {
         testcase!(features { APX: true } &[0xd5, 0xc0, 0x50, 0xc0], "movmskps r16d, xmm0"),
         testcase!(features { APX: true } &[0xd5, 0x00, 0x89, 0xc0], "mov eax, eax"),
         testcase!(features { APX: true } &[0xd5, 0x80, 0xb6, 0xc0], "movzx eax, al"),
+        testcase!(features { APX: true } &[0xd5, 0x00, 0xa1, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11], "jmpabs 0x1122334455667788"),
+        testcase!(features { APX: true } &[0xd5, 0x08, 0xa1, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11], "jmpabs 0x1122334455667788"),
+        testcase!(invalid: features { APX: false } &[0xd5, 0x00, 0xa0]),
+        testcase!(invalid: features { APX: false } &[0xd5, 0x00, 0xa2]),
         testcase!(invalid: features { APX: false } &[0xd5, 0x00, 0x40]),
         testcase!(invalid: features { APX: false } &[0xd5, 0x00, 0x70]),
         testcase!(invalid: features { APX: false } &[0xd5, 0x80, 0x80]),
@@ -3562,6 +3567,51 @@ mod apx_rex2 {
     #[test]
     fn test() {
         run_test(&CASES);
+    }
+
+    #[test]
+    fn jmpabs_operand_and_truncation() {
+        let decoder = InstDecoder::minimal().with_apx();
+        let inst = decoder
+            .decode_slice(&[0xd5, 0x00, 0xa1, 0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01])
+            .expect("decode JMPABS");
+
+        assert_eq!(inst.opcode(), Opcode::JMPABS);
+        assert_eq!(inst.operand_count(), 1);
+        assert_eq!(inst.operand(0), Operand::ImmediateU64 { imm: 0x0123_4567_89ab_cdef });
+
+        assert_eq!(
+            InstDecoder::minimal().decode_slice(&[
+                0xd5, 0x00, 0xa1, 0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01,
+            ]),
+            Err(DecodeError::InvalidOpcode),
+        );
+
+        assert_eq!(
+            decoder.decode_slice(&[0xd5, 0x00, 0xa1, 0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23]),
+            Err(DecodeError::ExhaustedInput),
+        );
+    }
+
+    #[cfg(feature = "behavior")]
+    #[test]
+    fn jmpabs_behavior_matches_absolute_jump() {
+        use yaxpeax_x86::Access;
+        use yaxpeax_x86::long_mode::RegSpec;
+
+        let inst = InstDecoder::minimal()
+            .with_apx()
+            .decode_slice(&[0xd5, 0x00, 0xa1, 0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01])
+            .expect("decode JMPABS");
+        let behavior = inst.behavior();
+        let operands: Vec<_> = behavior
+            .all_operands()
+            .expect("JMPABS has simple behavior")
+            .iter()
+            .collect();
+
+        assert_eq!(behavior.operand_access(0), Some(Access::Read));
+        assert!(operands.contains(&(Operand::Register { reg: RegSpec::rip() }, Access::Write)));
     }
 
     #[test]
