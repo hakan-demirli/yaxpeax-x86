@@ -473,11 +473,11 @@ fn apx_require_nd0_vvvv(inst: &Instruction) -> Result<(), DecodeError> {
 }
 
 fn apx_validate_data(inst: &Instruction) -> Result<(), DecodeError> {
-  apx_validate(inst)?;
+  apx_validate(inst).map_err(|_| DecodeError::InvalidOpcode)?;
   if inst.prefixes.evex_unchecked().apx_ndd() || inst.prefixes.evex_unchecked().apx_nf() {
-    Err(DecodeError::InvalidOperand)
+    Err(DecodeError::InvalidOpcode)
   } else {
-    apx_require_nd0_vvvv(inst)
+    apx_require_nd0_vvvv(inst).map_err(|_| DecodeError::InvalidOpcode)
   }
 }
 
@@ -937,7 +937,7 @@ fn read_apx_operands<
     apx_validate_data(inst)?;
     let (bank, bytes) = size.resolve(inst)?;
     let modrm = read_modrm(words)?;
-    if modrm >= 0xc0 { return Err(DecodeError::InvalidOperand); }
+    if modrm >= 0xc0 { return Err(DecodeError::InvalidOpcode); }
     apx_set_rrr(inst, modrm, bank);
     let operand = apx_read_e(words, inst, modrm, bank, sink)?;
     inst.mem_size = bytes;
@@ -956,7 +956,7 @@ fn read_apx_operands<
     apx_validate_data(inst)?;
     let (bank, _) = size.resolve(inst)?;
     let modrm = read_modrm(words)?;
-    if modrm >= 0xc0 { return Err(DecodeError::InvalidOperand); }
+    if modrm >= 0xc0 { return Err(DecodeError::InvalidOpcode); }
     apx_set_rrr(inst, modrm, bank);
     let operand = apx_read_e(words, inst, modrm, bank, sink)?;
     inst.mem_size = 0;
