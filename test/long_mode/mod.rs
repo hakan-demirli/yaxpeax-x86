@@ -8,6 +8,7 @@ mod display;
 #[cfg(all(feature="std", feature="fmt"))]
 mod descriptions;
 mod evex_generated;
+mod evex_packed_shift_imm;
 mod apx_map4;
 mod reuse_test;
 #[cfg(feature="behavior")]

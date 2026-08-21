@@ -4611,6 +4611,59 @@ pub(crate) fn read_evex_operands<
         instruction.regs[0].bank = RegisterBank::K;
       }
     }
+    generated::EVEXOperandCode::Opcode_73_Gm_E_LL_imm8 => {
+      check_mask_reg(instruction)?;
+      deny_broadcast(instruction)?;
+
+      let evex = instruction.prefixes.evex_unchecked();
+      if evex.vex().r() || evex.rp() {
+        return Err(DecodeError::InvalidOpcode);
+      }
+      if !isa_has_qwords() &&
+          (instruction.regs[3].num >= 8 || evex.vex().b() || evex.vex().x()) {
+        return Err(DecodeError::InvalidOpcode);
+      }
+
+      let modrm = read_modrm(words)?;
+      let rrr = ((modrm >> 3) & 7) as usize;
+      instruction.opcode = if evex.vex().w() {
+        [
+          Err(DecodeError::InvalidOpcode),
+          Err(DecodeError::InvalidOpcode),
+          Ok(Opcode::VPSRLQ),
+          Ok(Opcode::VPSRLDQ),
+          Err(DecodeError::InvalidOpcode),
+          Err(DecodeError::InvalidOpcode),
+          Ok(Opcode::VPSLLQ),
+          Ok(Opcode::VPSLLDQ),
+        ][rrr]?
+      } else {
+        [
+          Err(DecodeError::InvalidOpcode),
+          Err(DecodeError::InvalidOpcode),
+          Err(DecodeError::InvalidOpcode),
+          Ok(Opcode::VPSRLDQ),
+          Err(DecodeError::InvalidOpcode),
+          Err(DecodeError::InvalidOpcode),
+          Err(DecodeError::InvalidOpcode),
+          Ok(Opcode::VPSLLDQ),
+        ][rrr]?
+      };
+
+      instruction.mem_size = regs_size(instruction);
+      let source = read_E_vex(words, instruction, modrm, RegisterBank::X, sink)?;
+      if !isa_has_qwords() &&
+          (instruction.regs[1].num >= 8 || instruction.regs[2].num >= 8) {
+        return Err(DecodeError::InvalidOpcode);
+      }
+      instruction.operands[0] = OperandSpec::RegVex_maskmerge;
+      instruction.operands[1] = source;
+      instruction.imm = read_imm_unsigned(words, 1)?;
+      instruction.operands[2] = OperandSpec::ImmU8;
+      instruction.operand_count = 3;
+
+      set_reg_sizes_from_ll(instruction)?;
+    }
     generated::EVEXOperandCode::Opcode_72_Gm_E_LL_imm8_bcast => {
       check_mask_reg(instruction)?;
 

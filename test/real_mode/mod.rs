@@ -1,5 +1,6 @@
 mod operand;
 mod opcode;
+mod evex_packed_shift_imm;
 #[cfg(feature="fmt")]
 mod display;
 #[cfg(feature="behavior")]

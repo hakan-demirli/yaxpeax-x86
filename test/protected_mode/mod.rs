@@ -4,6 +4,7 @@ mod opcode;
 #[cfg(feature="fmt")]
 mod display;
 mod evex_generated;
+mod evex_packed_shift_imm;
 #[cfg(feature="behavior")]
 mod behavior;
 
