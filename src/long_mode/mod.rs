@@ -675,7 +675,6 @@ impl Operand {
             OperandSpec::ImmU16 => Operand::ImmediateU16 { imm: inst.imm as u16 },
             OperandSpec::ImmI32 => Operand::ImmediateI32 { imm: inst.imm as i32 },
             OperandSpec::ImmI64 => Operand::ImmediateI64 { imm: inst.imm as i64 },
-            OperandSpec::ImmU64 => Operand::ImmediateU64 { imm: inst.imm },
             OperandSpec::ImmInDispField => Operand::ImmediateU16 { imm: inst.disp as u16 },
             OperandSpec::DispU32 => Operand::AbsoluteU32 { addr: inst.disp as u32 },
             OperandSpec::DispU64 => Operand::AbsoluteU64 { addr: inst.disp as u64 },
@@ -2765,7 +2764,6 @@ enum OperandSpec {
     ImmI64 = 0x08,
     ImmU8 = 0x09,
     ImmU16 = 0x0a,
-    ImmU64 = 0x0c,
     // ENTER is a two-immediate instruction, where the first immediate is stored in the disp field.
     // for this case, a second immediate-style operand is needed.
     // turns out `insertq` and `extrq` are also two-immediate instructions, so this is generalized
@@ -3224,7 +3222,6 @@ impl Instruction {
             OperandSpec::ImmU16 => visitor.visit_u16(self.imm as u16),
             OperandSpec::ImmI32 => visitor.visit_i32(self.imm as i32),
             OperandSpec::ImmI64 => visitor.visit_i64(self.imm as i64),
-            OperandSpec::ImmU64 => visitor.visit_u64(self.imm),
             OperandSpec::ImmInDispField => visitor.visit_u16(self.disp as u16),
             OperandSpec::DispU32 => visitor.visit_abs_u32(self.disp as u32),
             OperandSpec::DispU64 => visitor.visit_abs_u64(self.disp as u64),
@@ -6841,7 +6838,7 @@ fn read_operands<
                 InnerDescription::Number("8-byte immediate", instruction.imm as i64)
                     .with_id(words.offset() as u32 * 8 - 64),
             );
-            instruction.operands[0] = OperandSpec::ImmU64;
+            instruction.operands[0] = OperandSpec::ImmI64;
             instruction.operand_count = 1;
         },
         OperandCase::Ed_G_xmm => {

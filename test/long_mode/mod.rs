@@ -3578,7 +3578,7 @@ mod apx_rex2 {
 
         assert_eq!(inst.opcode(), Opcode::JMPABS);
         assert_eq!(inst.operand_count(), 1);
-        assert_eq!(inst.operand(0), Operand::ImmediateU64 { imm: 0x0123_4567_89ab_cdef });
+        assert_eq!(inst.operand(0), Operand::ImmediateI64 { imm: 0x0123_4567_89ab_cdef });
 
         assert_eq!(
             InstDecoder::minimal().decode_slice(&[
