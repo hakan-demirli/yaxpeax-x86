@@ -156,7 +156,6 @@ fn rejects_reserved_fields_and_disabled_or_non_long_mode_map4() {
         &[0x62, 0xf4, 0xbc, 0x98, 0x01, 0xd8][..],
         &[0x62, 0xf4, 0xbc, 0x38, 0x01, 0xd8][..],
         &[0x62, 0xf4, 0xbc, 0x08, 0x01, 0xd8][..],
-        &[0x62, 0xf4, 0xbc, 0x18, 0x00, 0xc0][..],
         &[0x62, 0xf4, 0xbc, 0x18, 0xf7, 0xe0][..],
     ] {
         assert!(InstDecoder::minimal().with_apx().decode_slice(bytes).is_err());
@@ -261,6 +260,20 @@ fn ccmp_register_immediate_conditions_and_dfv() {
         base: RegSpec::r17(), index: RegSpec::r18(), scale: 4, disp: 0x20,
     });
     assert_eq!(memory.operand(1), Operand::Register { reg: RegSpec::r24() });
+}
+
+#[test]
+fn ccmp_byte_ignores_w() {
+    for w in [0x1c, 0x9c] {
+        let inst = decode(&[0x62, 0xf4, w, 0x00, 0x38, 0xc3]);
+        assert_eq!(inst.opcode(), Opcode::CCMPO);
+        assert_eq!(reg_num(inst.operand(0)), 3);
+        assert_eq!(reg_num(inst.operand(1)), 0);
+        match inst.operand(0) {
+            Operand::Register { reg } => assert_eq!(reg.width(), 1),
+            other => panic!("expected register, got {:?}", other),
+        }
+    }
 }
 
 #[test]

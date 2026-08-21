@@ -402,7 +402,6 @@ impl ApxSize {
   fn resolve(self, inst: &Instruction) -> Result<(RegisterBank, u8), DecodeError> {
     match self {
       ApxSize::Byte => {
-        ensure_W(inst, 0)?;
         Ok((APX_GPR_RB, 1))
       }
       ApxSize::Word => {
