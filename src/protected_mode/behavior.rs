@@ -3890,7 +3890,7 @@ fn behavior_table_size_is_right() {
 }
 
 /// this table MUST line up with Opcode declaration order in `mod.rs`.
-  static TABLE: [BehaviorDigest; 1517] = [
+  static TABLE: [BehaviorDigest; 1518] = [
     /* ADD => */ GENERAL_RW_R_FLAGWRITE,
     /* OR => */ GENERAL_RW_R_FLAGWRITE,
     /* ADC => */ GENERAL_RW_R_FLAGRW,
@@ -6285,4 +6285,5 @@ fn behavior_table_size_is_right() {
     GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
     GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
     GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
+    GENERAL_W_R,
 ];

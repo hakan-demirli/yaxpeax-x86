@@ -472,6 +472,15 @@ fn apx_require_nd0_vvvv(inst: &Instruction) -> Result<(), DecodeError> {
   if inst.regs[3].num == 0 { Ok(()) } else { Err(DecodeError::InvalidOperand) }
 }
 
+fn apx_validate_data(inst: &Instruction) -> Result<(), DecodeError> {
+  apx_validate(inst)?;
+  if inst.prefixes.evex_unchecked().apx_ndd() || inst.prefixes.evex_unchecked().apx_nf() {
+    Err(DecodeError::InvalidOperand)
+  } else {
+    apx_require_nd0_vvvv(inst)
+  }
+}
+
 fn apx_finish_binary(inst: &mut Instruction, operand: OperandSpec, bank: RegisterBank, size: u8, rm_first: bool) -> Result<(), DecodeError> {
   apx_set_mem_size(inst, operand, bank, size);
   if inst.prefixes.evex_unchecked().apx_ndd() {
@@ -892,6 +901,70 @@ fn read_apx_operands<
     apx_finish_compare(inst, operand, bank, bytes, rm_first);
     return Ok(());
   }
+
+  let movbe = match code {
+    ApxMovbeRmReg16 => Some((ApxSize::Word, true)),
+    ApxMovbeRmReg32_64 => Some((ApxSize::DwordQword, true)),
+    _ => None,
+  };
+  if let Some((size, rm_first)) = movbe {
+    apx_validate_data(inst)?;
+    let (bank, _) = size.resolve(inst)?;
+    let modrm = read_modrm(words)?;
+    apx_set_rrr(inst, modrm, bank);
+    let operand = apx_read_e(words, inst, modrm, bank, sink)?;
+    if operand != OperandSpec::RegMMM { return Err(DecodeError::InvalidOperand); }
+    inst.regs[1].bank = bank;
+    inst.mem_size = 0;
+    if rm_first {
+      inst.operands[0] = operand;
+      inst.operands[1] = OperandSpec::RegRRR;
+    } else {
+      inst.operands[0] = OperandSpec::RegRRR;
+      inst.operands[1] = operand;
+    }
+    inst.operand_count = 2;
+    return Ok(());
+  }
+
+  let movrs = match code {
+    ApxMovrs8 => Some(ApxSize::Byte),
+    ApxMovrs16 => Some(ApxSize::Word),
+    ApxMovrs32_64 => Some(ApxSize::DwordQword),
+    _ => None,
+  };
+  if let Some(size) = movrs {
+    apx_validate_data(inst)?;
+    let (bank, bytes) = size.resolve(inst)?;
+    let modrm = read_modrm(words)?;
+    if modrm >= 0xc0 { return Err(DecodeError::InvalidOperand); }
+    apx_set_rrr(inst, modrm, bank);
+    let operand = apx_read_e(words, inst, modrm, bank, sink)?;
+    inst.mem_size = bytes;
+    inst.operands[0] = OperandSpec::RegRRR;
+    inst.operands[1] = operand;
+    inst.operand_count = 2;
+    return Ok(());
+  }
+
+  let lea = match code {
+    ApxLea16 => Some(ApxSize::Word),
+    ApxLea32_64 => Some(ApxSize::DwordQword),
+    _ => None,
+  };
+  if let Some(size) = lea {
+    apx_validate_data(inst)?;
+    let (bank, _) = size.resolve(inst)?;
+    let modrm = read_modrm(words)?;
+    if modrm >= 0xc0 { return Err(DecodeError::InvalidOperand); }
+    apx_set_rrr(inst, modrm, bank);
+    let operand = apx_read_e(words, inst, modrm, bank, sink)?;
+    inst.mem_size = 0;
+    inst.operands[0] = OperandSpec::RegRRR;
+    inst.operands[1] = operand;
+    inst.operand_count = 2;
+    return Ok(());
+  }
   Err(DecodeError::InvalidOpcode)
 }
 
@@ -949,7 +1022,14 @@ pub(crate) fn read_evex_operands<
       generated::EVEXOperandCode::ApxCcmpRegRm32_64 |
       generated::EVEXOperandCode::ApxCtestRmReg8 |
       generated::EVEXOperandCode::ApxCtestRmReg16 |
-      generated::EVEXOperandCode::ApxCtestRmReg32_64
+      generated::EVEXOperandCode::ApxCtestRmReg32_64 |
+      generated::EVEXOperandCode::ApxMovbeRmReg16 |
+      generated::EVEXOperandCode::ApxMovbeRmReg32_64 |
+      generated::EVEXOperandCode::ApxMovrs8 |
+      generated::EVEXOperandCode::ApxMovrs16 |
+      generated::EVEXOperandCode::ApxMovrs32_64 |
+      generated::EVEXOperandCode::ApxLea16 |
+      generated::EVEXOperandCode::ApxLea32_64
     ) => return read_apx_operands(words, instruction, code, sink),
     generated::EVEXOperandCode::Gm_V_E_LL_imm8_sae_bcast => {
       check_mask_reg(instruction)?;

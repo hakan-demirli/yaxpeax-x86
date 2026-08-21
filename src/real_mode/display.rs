@@ -2160,6 +2160,7 @@ const MNEMONICS: &[&'static str] = &[
     "ccmps", "ccmpns", "ccmpp", "ccmpnp", "ccmpl", "ccmpge", "ccmple", "ccmpg",
     "ctesto", "ctestno", "ctestb", "ctestnb", "ctestz", "ctestnz", "ctestna", "ctesta",
     "ctests", "ctestns", "ctestp", "ctestnp", "ctestl", "ctestge", "ctestle", "ctestg",
+    "movrs",
 ];
 
 impl Opcode {

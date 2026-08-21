@@ -2229,6 +2229,7 @@ const MNEMONICS: &[&'static str] = &[
     "ctestz", "ctestnz", "ctestna", "ctesta",
     "ctests", "ctestns", "ctestp", "ctestnp",
     "ctestl", "ctestge", "ctestle", "ctestg",
+    "movrs",
 ];
 
 impl Opcode {

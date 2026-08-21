@@ -880,14 +880,14 @@ impl<'inst> InstBehavior<'inst> {
                     other => {
                         // compute effective address...
                         let addr = compute_addr(v, &self.inst, op_spec);
-                        let size = self.inst.mem_size().expect("memory operand implies memory access size")
-                            .bytes_size().expect("non-complex instructions have well-defined bytes_size()");
-                        if other.is_masked() && self.inst.prefixes.evex_unchecked().mask_reg() != 0 {
-                            v.register_read(RegSpec::mask(self.inst.prefixes.evex_unchecked().mask_reg()));
-                        }
                         // `lea` *just* computes the effective address, which we've done above.
-                        // othrwise, the instruction will actually read this memory operand.
+                        // otherwise, the instruction will actually read this memory operand.
                         if self.inst.opcode != Opcode::LEA {
+                            let size = self.inst.mem_size().expect("memory operand implies memory access size")
+                                .bytes_size().expect("non-complex instructions have well-defined bytes_size()");
+                            if other.is_masked() && self.inst.prefixes.evex_unchecked().mask_reg() != 0 {
+                                v.register_read(RegSpec::mask(self.inst.prefixes.evex_unchecked().mask_reg()));
+                            }
                             v.memory_read(addr, size as u32);
                         }
                     }
@@ -3650,7 +3650,7 @@ fn behavior_table_size_is_right() {
 }
 
 /// this table MUST line up with Opcode declaration order in `mod.rs`.
-  static TABLE: [BehaviorDigest; 1504] = [
+  static TABLE: [BehaviorDigest; 1505] = [
     /* ADD => */ GENERAL_RW_R_FLAGWRITE,
     /* OR => */ GENERAL_RW_R_FLAGWRITE,
     /* ADC => */ GENERAL_RW_R_FLAGRW,
@@ -6024,4 +6024,5 @@ fn behavior_table_size_is_right() {
     GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
     GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
     GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW, GENERAL_R_R_FLAGRW,
+    GENERAL_W_R,
 ];

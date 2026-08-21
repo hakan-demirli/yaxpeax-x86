@@ -1,7 +1,8 @@
 use yaxpeax_x86::long_mode::{ConditionCode, InstDecoder, Opcode, Operand, RegSpec};
 
 fn decode(bytes: &[u8]) -> yaxpeax_x86::long_mode::Instruction {
-    InstDecoder::minimal().with_apx().decode_slice(bytes).unwrap()
+    InstDecoder::minimal().with_apx().with_movbe().with_movrs().decode_slice(bytes)
+        .unwrap_or_else(|err| panic!("failed to decode {:02x?}: {:?}", bytes, err))
 }
 
 fn assert_regs(inst: &yaxpeax_x86::long_mode::Instruction, expected: &[RegSpec]) {
@@ -177,6 +178,126 @@ fn ordinary_evex_bits_are_not_apx_metadata() {
     assert!(!inst.nf());
     assert_eq!(inst.apx_cc(), 0);
     assert_eq!(inst.apx_dfv(), 0);
+}
+
+#[test]
+fn movbe_register_widths_and_egprs() {
+    let movbe = decode(&[0x62, 0xec, 0xfc, 0x08, 0x61, 0xc1]);
+    assert_eq!(movbe.opcode(), Opcode::MOVBE);
+    assert_regs(&movbe, &[RegSpec::r17(), RegSpec::r16()]);
+    assert_regs(&decode(&[0x62, 0xec, 0x7c, 0x08, 0x61, 0xc1]),
+                &[RegSpec::r17d(), RegSpec::r16d()]);
+    assert_regs(&decode(&[0x62, 0xec, 0x7d, 0x08, 0x61, 0xc1]),
+                &[RegSpec::r17w(), RegSpec::r16w()]);
+    #[cfg(feature = "fmt")]
+    assert_eq!(movbe.to_string(), "movbe r17, r16");
+}
+
+#[test]
+fn movrs_memory_widths_destination_and_sib_egprs() {
+    let qword = decode(&[0x62, 0xec, 0xf8, 0x08, 0x8b, 0x44, 0x91, 0x20]);
+    assert_eq!(qword.opcode(), Opcode::MOVRS);
+    assert_eq!(qword.operand(0), Operand::Register { reg: RegSpec::r16() });
+    assert_eq!(qword.operand(1), Operand::MemBaseIndexScaleDisp {
+        base: RegSpec::r17(), index: RegSpec::r18(), scale: 4, disp: 0x20,
+    });
+    assert_eq!(qword.mem_size().and_then(|size| size.bytes_size()), Some(8));
+    #[cfg(feature = "fmt")]
+    assert!(qword.to_string().starts_with("movrs r16, qword "));
+
+    for (bytes, width) in [
+        (&[0x62, 0xec, 0x78, 0x08, 0x8a, 0x00][..], 1),
+        (&[0x62, 0xec, 0x79, 0x08, 0x8b, 0x00][..], 2),
+        (&[0x62, 0xec, 0x78, 0x08, 0x8b, 0x00][..], 4),
+    ] {
+        let inst = decode(bytes);
+        assert_eq!(inst.mem_size().and_then(|size| size.bytes_size()), Some(width));
+        match inst.operand(0) {
+            Operand::Register { reg } => assert_eq!(reg.width(), width),
+            other => panic!("expected register, got {:?}", other),
+        }
+    }
+
+    #[cfg(feature = "behavior")]
+    {
+        use yaxpeax_x86::Access;
+        assert_eq!(qword.behavior().operand_access(0), Some(Access::Write));
+        assert_eq!(qword.behavior().operand_access(1), Some(Access::Read));
+    }
+}
+
+#[test]
+fn map4_lea_address_size_and_egpr_sib() {
+    let lea = decode(&[0x62, 0xec, 0xf8, 0x08, 0x8d, 0x44, 0x91, 0x20]);
+    assert_eq!(lea.opcode(), Opcode::LEA);
+    assert_eq!(lea.operand(0), Operand::Register { reg: RegSpec::r16() });
+    assert_eq!(lea.operand(1), Operand::MemBaseIndexScaleDisp {
+        base: RegSpec::r17(), index: RegSpec::r18(), scale: 4, disp: 0x20,
+    });
+    assert!(lea.mem_size().is_none());
+
+    let addr32 = decode(&[0x67, 0x62, 0xec, 0x78, 0x08, 0x8d, 0x04, 0x91]);
+    assert_eq!(addr32.operand(0), Operand::Register { reg: RegSpec::r16d() });
+    assert_eq!(addr32.operand(1), Operand::MemBaseIndexScale {
+        base: RegSpec::r17d(), index: RegSpec::r18d(), scale: 4,
+    });
+    let word = decode(&[0x62, 0xec, 0x79, 0x08, 0x8d, 0x00]);
+    assert_eq!(word.operand(0), Operand::Register { reg: RegSpec::r16w() });
+
+    #[cfg(feature = "behavior")]
+    {
+        use yaxpeax_x86::long_mode::behavior::AccessVisitor;
+
+        struct LeaAccesses;
+        impl AccessVisitor for LeaAccesses {
+            fn register_read(&mut self, _reg: RegSpec) {}
+            fn register_write(&mut self, _reg: RegSpec) {}
+            fn get_register(&mut self, _reg: RegSpec) -> Option<u64> { None }
+            fn memory_read(&mut self, _address: Option<u64>, _size: u32) {
+                panic!("LEA must not report a memory read");
+            }
+            fn memory_write(&mut self, _address: Option<u64>, _size: u32) {
+                panic!("LEA must not report a memory write");
+            }
+        }
+
+        lea.behavior().visit_accesses(&mut LeaAccesses).unwrap();
+    }
+}
+
+#[test]
+fn data_ops_reject_invalid_shapes_reserved_fields_and_features() {
+    for bytes in [
+        &[0x62, 0xec, 0xfc, 0x08, 0x60, 0xc1][..],
+        &[0x62, 0xec, 0xfc, 0x08, 0x60, 0x01][..],
+        &[0x62, 0xec, 0xfc, 0x08, 0x61, 0x01][..],
+        &[0x62, 0xec, 0xf8, 0x08, 0x8b, 0xc1][..],
+        &[0x62, 0xec, 0xfc, 0x08, 0x8d, 0xc1][..],
+        &[0x62, 0xec, 0xf9, 0x08, 0x8a, 0x00][..],
+        &[0x62, 0xec, 0xf9, 0x08, 0x8b, 0x00][..],
+        &[0x62, 0xec, 0xfd, 0x08, 0x60, 0xc1][..],
+        &[0x62, 0xec, 0xfd, 0x08, 0x8d, 0x00][..],
+        &[0x62, 0xec, 0xfc, 0x18, 0x8d, 0x00][..],
+        &[0x62, 0xec, 0xfc, 0x0c, 0x60, 0xc1][..],
+        &[0x62, 0xec, 0xf0, 0x08, 0x8b, 0x00][..],
+        &[0x62, 0xec, 0xfc, 0x09, 0x8d, 0x00][..],
+    ] {
+        assert!(InstDecoder::minimal().with_apx().with_movbe().with_movrs()
+            .decode_slice(bytes).is_err(), "decoded {:02x?}", bytes);
+    }
+
+    let movrs = [0x62, 0xec, 0xf8, 0x08, 0x8b, 0x00];
+    let movbe = [0x62, 0xec, 0xfc, 0x08, 0x60, 0xc1];
+    let lea = [0x62, 0xec, 0xfc, 0x08, 0x8d, 0x00];
+    assert!(InstDecoder::minimal().with_movrs().decode_slice(&movrs).is_err());
+    assert!(InstDecoder::minimal().with_apx().decode_slice(&movrs).is_err());
+    assert!(InstDecoder::minimal().with_movbe().decode_slice(&movbe).is_err());
+    assert!(InstDecoder::minimal().with_apx().decode_slice(&movbe).is_err());
+    assert!(InstDecoder::minimal().decode_slice(&lea).is_err());
+    for bytes in [&movrs[..], &movbe[..], &lea[..]] {
+        assert!(yaxpeax_x86::protected_mode::InstDecoder::default().decode_slice(bytes).is_err());
+        assert!(yaxpeax_x86::real_mode::InstDecoder::default().decode_slice(bytes).is_err());
+    }
 }
 
 #[test]

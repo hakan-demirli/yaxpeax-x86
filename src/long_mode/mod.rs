@@ -2725,6 +2725,7 @@ pub enum Opcode {
     CTESTGE,
     CTESTLE,
     CTESTG,
+    MOVRS,
 }
 
 impl PartialEq for Instruction {

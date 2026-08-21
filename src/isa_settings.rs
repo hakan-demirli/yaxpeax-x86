@@ -108,6 +108,15 @@ macro_rules! gen_isa_settings {
         /// optionally reject or reinterpret instruction according to settings for this decode
         /// operation.
         pub(crate) fn revise_instruction(settings: &$featureful_decoder, inst: &mut $inst_ty) -> Result<(), $decode_err> {
+            if inst.prefixes.evex().is_some() && inst.opcode == <$opcode>::LEA {
+                return if settings.apx() { Ok(()) } else { Err(<$decode_err>::InvalidOpcode) };
+            }
+            if inst.prefixes.evex().is_some() && inst.opcode == <$opcode>::MOVBE {
+                return if settings.apx() && settings.movbe() { Ok(()) } else { Err(<$decode_err>::InvalidOpcode) };
+            }
+            if inst.opcode == <$opcode>::MOVRS {
+                return if settings.apx() && settings.movrs() { Ok(()) } else { Err(<$decode_err>::InvalidOpcode) };
+            }
             if matches!(inst.opcode,
                 <$opcode>::ADD_NDD | <$opcode>::OR_NDD | <$opcode>::ADC_NDD |
                 <$opcode>::SBB_NDD | <$opcode>::AND_NDD | <$opcode>::SUB_NDD |
