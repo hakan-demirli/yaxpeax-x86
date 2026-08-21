@@ -2147,6 +2147,7 @@ const MNEMONICS: &[&'static str] = &[
     "add", "or", "adc", "sbb", "and", "sub", "xor",
     "rol", "ror", "rcl", "rcr", "shl", "shr", "sar",
     "shld", "shrd", "not", "neg", "inc", "dec", "imul",
+    "push2", "pop2", "push2p", "pop2p",
     "cfcmovo", "cfcmovno", "cfcmovb", "cfcmovnb",
     "cfcmovz", "cfcmovnz", "cfcmovna", "cfcmova",
     "cfcmovs", "cfcmovns", "cfcmovp", "cfcmovnp",

@@ -708,6 +708,7 @@ pub(crate) enum EVEXOperandCode {
   ApxImulImm32_64,
   ApxImulImm8_16,
   ApxImulImm8_32_64,
+  ApxStackPair,
   ApxCfcmov16,
   ApxCfcmov32_64,
   ApxSetzu,
@@ -754,7 +755,7 @@ pub(crate) const DUMMY: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 0] = [
 const INVALID: (super::Opcode, EVEXOperandCode) =
   (super::Opcode::Invalid, EVEXOperandCode::Nothing);
 
-const EVEX_None_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 70] = [
+const EVEX_None_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 71] = [
   (0x00, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxBinaryRmReg8), INVALID, INVALID, INVALID]),
   (0x01, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxBinaryRmReg32_64), INVALID, INVALID, INVALID]),
   (0x02, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxBinaryRegRm8), INVALID, INVALID, INVALID]),
@@ -812,6 +813,7 @@ const EVEX_None_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 70] = [
   (0x83, [(super::Opcode::ADD_NDD, EVEXOperandCode::ApxGroup1Imm8Sign32_64), INVALID, INVALID, INVALID]),
   (0x84, [(super::Opcode::CTESTO, EVEXOperandCode::ApxCtestRmReg8), INVALID, INVALID, INVALID]),
   (0x85, [(super::Opcode::CTESTO, EVEXOperandCode::ApxCtestRmReg32_64), INVALID, INVALID, INVALID]),
+  (0x8f, [(super::Opcode::POP2, EVEXOperandCode::ApxStackPair), INVALID, INVALID, INVALID]),
   (0xa5, [(super::Opcode::SHLD_NDD, EVEXOperandCode::ApxDoubleShiftCl32_64), INVALID, INVALID, INVALID]),
   (0xad, [(super::Opcode::SHRD_NDD, EVEXOperandCode::ApxDoubleShiftCl32_64), INVALID, INVALID, INVALID]),
   (0xaf, [(super::Opcode::IMUL_NDD, EVEXOperandCode::ApxImulRegRm32_64), INVALID, INVALID, INVALID]),
@@ -824,7 +826,7 @@ const EVEX_None_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 70] = [
   (0xf6, [(super::Opcode::NOT_NDD, EVEXOperandCode::ApxUnaryNot8), INVALID, INVALID, INVALID]),
   (0xf7, [(super::Opcode::NOT_NDD, EVEXOperandCode::ApxUnaryNot32_64), INVALID, INVALID, INVALID]),
   (0xfe, [(super::Opcode::INC_NDD, EVEXOperandCode::ApxUnaryInc8), INVALID, INVALID, INVALID]),
-  (0xff, [(super::Opcode::INC_NDD, EVEXOperandCode::ApxUnaryInc32_64), INVALID, INVALID, INVALID]),
+  (0xff, [(super::Opcode::INC_NDD, EVEXOperandCode::ApxStackPair), INVALID, INVALID, INVALID]),
 ];
 
 const EVEX_66_map4: [(u8, [(super::Opcode, EVEXOperandCode); 4]); 47] = [

@@ -618,6 +618,33 @@ fn apx_finish_imul(inst: &mut Instruction, operand: OperandSpec, bank: RegisterB
   Ok(())
 }
 
+fn apx_finish_stack_pair(inst: &mut Instruction, operand: OperandSpec) -> Result<(), DecodeError> {
+  let evex = inst.prefixes.evex_unchecked();
+  if !evex.apx_ndd() || evex.apx_nf() || operand != OperandSpec::RegMMM {
+    return Err(DecodeError::InvalidOperand);
+  }
+  inst.regs[1].bank = APX_GPR_Q;
+  inst.regs[3].bank = APX_GPR_Q;
+  if inst.regs[1].num == 4 || inst.regs[3].num == 4 {
+    return Err(DecodeError::InvalidOperand);
+  }
+  if evex.vex().w() {
+    inst.opcode = match inst.opcode {
+      Opcode::PUSH2 => Opcode::PUSH2P,
+      Opcode::POP2 => Opcode::POP2P,
+      _ => return Err(DecodeError::InvalidOpcode),
+    };
+  }
+  if matches!(inst.opcode, Opcode::POP2 | Opcode::POP2P) && inst.regs[1].num == inst.regs[3].num {
+    return Err(DecodeError::InvalidOperand);
+  }
+  inst.mem_size = 8;
+  inst.operands[0] = OperandSpec::RegMMM;
+  inst.operands[1] = OperandSpec::RegVex;
+  inst.operand_count = 2;
+  Ok(())
+}
+
 fn read_apx_operands<
   T: Reader<<Arch as yaxpeax_arch::Arch>::Address, <Arch as yaxpeax_arch::Arch>::Word>,
   S: DescriptionSink<FieldDescription>,
@@ -795,6 +822,28 @@ fn read_apx_operands<
     return apx_finish_imul(inst, operand, bank, bytes, imm_spec);
   }
 
+  if code == ApxStackPair {
+    let modrm = read_modrm(words)?;
+    let group = (modrm >> 3) & 7;
+    if inst.opcode == Opcode::POP2 {
+      if group != 0 { return Err(DecodeError::InvalidOpcode); }
+    } else {
+      inst.opcode = match group {
+        0 => Opcode::INC_NDD,
+        1 => Opcode::DEC_NDD,
+        6 => Opcode::PUSH2,
+        _ => return Err(DecodeError::InvalidOpcode),
+      };
+      if group != 6 {
+        let (bank, bytes) = ApxSize::DwordQword.resolve(inst)?;
+        let operand = apx_read_e(words, inst, modrm, bank, sink)?;
+        return apx_finish_unary(inst, operand, bank, bytes);
+      }
+    }
+    let operand = apx_read_e(words, inst, modrm, APX_GPR_Q, sink)?;
+    return apx_finish_stack_pair(inst, operand);
+  }
+
   let cfcmov_size = match code {
     ApxCfcmov16 => Some(ApxSize::Word),
     ApxCfcmov32_64 => Some(ApxSize::DwordQword),
@@ -888,6 +937,7 @@ pub(crate) fn read_evex_operands<
       generated::EVEXOperandCode::ApxImulImm32_64 |
       generated::EVEXOperandCode::ApxImulImm8_16 |
       generated::EVEXOperandCode::ApxImulImm8_32_64 |
+      generated::EVEXOperandCode::ApxStackPair |
       generated::EVEXOperandCode::ApxCfcmov16 |
       generated::EVEXOperandCode::ApxCfcmov32_64 |
       generated::EVEXOperandCode::ApxSetzu |

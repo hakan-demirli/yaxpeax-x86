@@ -1998,6 +1998,60 @@ static POP_OPS: &'static [ImplicitOperand] = &[
     }
 ];
 
+static PUSH2_OPS: &'static [ImplicitOperand] = &[
+    ImplicitOperand {
+        spec: OperandSpec::Disp,
+        reg: RegSpec::rsp(),
+        disp: -8,
+        write: true,
+    },
+    ImplicitOperand {
+        spec: OperandSpec::Disp,
+        reg: RegSpec::rsp(),
+        disp: -16,
+        write: true,
+    },
+    ImplicitOperand {
+        spec: OperandSpec::RegRRR,
+        reg: RegSpec::rsp(),
+        disp: 0,
+        write: false,
+    },
+    ImplicitOperand {
+        spec: OperandSpec::RegRRR,
+        reg: RegSpec::rsp(),
+        disp: 0,
+        write: true,
+    },
+];
+
+static POP2_OPS: &'static [ImplicitOperand] = &[
+    ImplicitOperand {
+        spec: OperandSpec::Deref,
+        reg: RegSpec::rsp(),
+        disp: 0,
+        write: false,
+    },
+    ImplicitOperand {
+        spec: OperandSpec::Disp,
+        reg: RegSpec::rsp(),
+        disp: 8,
+        write: false,
+    },
+    ImplicitOperand {
+        spec: OperandSpec::RegRRR,
+        reg: RegSpec::rsp(),
+        disp: 0,
+        write: false,
+    },
+    ImplicitOperand {
+        spec: OperandSpec::RegRRR,
+        reg: RegSpec::rsp(),
+        disp: 0,
+        write: true,
+    },
+];
+
 static JCC_OPS: &'static [ImplicitOperand] = &[
     ImplicitOperand {
         spec: OperandSpec::RegRRR,
@@ -3499,8 +3553,10 @@ const RW_RCX_IDX: u16 = 69;
 const RW_ECX_IDX: u16 = 70;
 const RW_CX_IDX: u16 = 71;
 const ENTER_IDX: u16 = 72;
+const PUSH2_IDX: u16 = 73;
+const POP2_IDX: u16 = 74;
 
-static IMPLICIT_OPS_LIST: [&[ImplicitOperand]; 73] = [
+static IMPLICIT_OPS_LIST: [&[ImplicitOperand]; 75] = [
     &[], // implicit ops list 0 is not used
     PUSH_OPS,
     POP_OPS,
@@ -3574,6 +3630,8 @@ static IMPLICIT_OPS_LIST: [&[ImplicitOperand]; 73] = [
     RW_ECX_OPS,
     RW_CX_OPS,
     ENTER_OPS,
+    PUSH2_OPS,
+    POP2_OPS,
 ];
 
 fn opcode2behavior(opc: &Opcode) -> BehaviorDigest {
@@ -3592,7 +3650,7 @@ fn behavior_table_size_is_right() {
 }
 
 /// this table MUST line up with Opcode declaration order in `mod.rs`.
-  static TABLE: [BehaviorDigest; 1500] = [
+  static TABLE: [BehaviorDigest; 1504] = [
     /* ADD => */ GENERAL_RW_R_FLAGWRITE,
     /* OR => */ GENERAL_RW_R_FLAGWRITE,
     /* ADC => */ GENERAL_RW_R_FLAGRW,
@@ -5934,6 +5992,26 @@ fn behavior_table_size_is_right() {
     /* INC_NDD => */ GENERAL_W_R.set_flags_access(Access::Write),
     /* DEC_NDD => */ GENERAL_W_R.set_flags_access(Access::Write),
     /* IMUL_NDD => */ GENERAL_W_R_R.set_flags_access(Access::Write),
+    /* PUSH2 => */ BehaviorDigest::empty()
+            .set_implicit_ops(PUSH2_IDX)
+            .set_pl_any()
+            .set_operand(0, Access::Read)
+            .set_operand(1, Access::Read),
+    /* POP2 => */ BehaviorDigest::empty()
+            .set_implicit_ops(POP2_IDX)
+            .set_pl_any()
+            .set_operand(0, Access::Write)
+            .set_operand(1, Access::Write),
+    /* PUSH2P => */ BehaviorDigest::empty()
+            .set_implicit_ops(PUSH2_IDX)
+            .set_pl_any()
+            .set_operand(0, Access::Read)
+            .set_operand(1, Access::Read),
+    /* POP2P => */ BehaviorDigest::empty()
+            .set_implicit_ops(POP2_IDX)
+            .set_pl_any()
+            .set_operand(0, Access::Write)
+            .set_operand(1, Access::Write),
     CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC,
     CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC, CMOVCC,
     SETCC, SETCC, SETCC, SETCC, SETCC, SETCC, SETCC, SETCC,

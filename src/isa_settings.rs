@@ -116,6 +116,7 @@ macro_rules! gen_isa_settings {
                 <$opcode>::SHR_NDD | <$opcode>::SAR_NDD | <$opcode>::SHLD_NDD |
                 <$opcode>::SHRD_NDD | <$opcode>::NOT_NDD | <$opcode>::NEG_NDD |
                 <$opcode>::INC_NDD | <$opcode>::DEC_NDD | <$opcode>::IMUL_NDD |
+                <$opcode>::PUSH2 | <$opcode>::POP2 | <$opcode>::PUSH2P | <$opcode>::POP2P |
                 <$opcode>::CFCMOVO | <$opcode>::CFCMOVNO | <$opcode>::CFCMOVB |
                 <$opcode>::CFCMOVNB | <$opcode>::CFCMOVZ | <$opcode>::CFCMOVNZ |
                 <$opcode>::CFCMOVNA | <$opcode>::CFCMOVA | <$opcode>::CFCMOVS |

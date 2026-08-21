@@ -221,6 +221,7 @@ fn setzu_is_byte_only_and_supports_egpr_memory() {
         Operand::Register { reg } => assert_eq!(reg.width(), 1),
         other => panic!("expected register, got {:?}", other),
     }
+    #[cfg(feature = "fmt")]
     assert_eq!(register.to_string(), "setzunz bl");
 
     let memory = decode(&[0x62, 0xfc, 0x7f, 0x18, 0x40, 0x00]);
@@ -292,6 +293,107 @@ fn ctest_widths_dfv_and_egpr_addressing() {
         base: RegSpec::r17(), index: RegSpec::r18(), scale: 4, disp: 0x20,
     });
     assert_eq!(memory.operand(1), Operand::Register { reg: RegSpec::r24() });
+}
+
+#[test]
+fn stack_pairs_decode_display_and_extend_both_registers() {
+    let cases = [
+        (&[0x62, 0xf4, 0x64, 0x18, 0xff, 0xf0][..], Opcode::PUSH2, "push2 rax, rbx"),
+        (&[0x62, 0xf4, 0x64, 0x18, 0x8f, 0xc0][..], Opcode::POP2, "pop2 rax, rbx"),
+        (&[0x62, 0xf4, 0xe4, 0x18, 0xff, 0xf0][..], Opcode::PUSH2P, "push2p rax, rbx"),
+        (&[0x62, 0xf4, 0xe4, 0x18, 0x8f, 0xc0][..], Opcode::POP2P, "pop2p rax, rbx"),
+    ];
+    for (bytes, opcode, display) in cases {
+        let inst = decode(bytes);
+        assert_eq!(inst.opcode(), opcode);
+        assert_regs(&inst, &[RegSpec::rax(), RegSpec::rbx()]);
+        #[cfg(feature = "fmt")]
+        assert_eq!(inst.to_string(), display);
+        #[cfg(not(feature = "fmt"))]
+        let _ = display;
+    }
+
+    let egpr = decode(&[0x62, 0xfc, 0x64, 0x10, 0xff, 0xf0]);
+    assert_eq!(egpr.opcode(), Opcode::PUSH2);
+    assert_regs(&egpr, &[RegSpec::r16(), RegSpec::r19()]);
+}
+
+#[test]
+fn stack_pairs_reject_reserved_and_illegal_encodings() {
+    for bytes in [
+        &[0x62, 0xf4, 0x64, 0x18, 0xff, 0x30][..],
+        &[0x62, 0xf4, 0x64, 0x18, 0x8f, 0xc8][..],
+        &[0x62, 0xf4, 0x64, 0x18, 0xff, 0xf4][..],
+        &[0x62, 0xf4, 0x5c, 0x18, 0xff, 0xf0][..],
+        &[0x62, 0xf4, 0x7c, 0x18, 0x8f, 0xc0][..],
+        &[0x62, 0xf4, 0x64, 0x08, 0xff, 0xf0][..],
+        &[0x62, 0xf4, 0x64, 0x1c, 0xff, 0xf0][..],
+        &[0x62, 0xf4, 0x64, 0x38, 0xff, 0xf0][..],
+        &[0x62, 0xf4, 0x64, 0x98, 0xff, 0xf0][..],
+        &[0x62, 0xf4, 0x65, 0x18, 0xff, 0xf0][..],
+        &[0x62, 0xf3, 0x64, 0x18, 0xff, 0xf0][..],
+    ] {
+        assert!(InstDecoder::minimal().with_apx().decode_slice(bytes).is_err(), "{:02x?}", bytes);
+    }
+}
+
+#[test]
+fn stack_pairs_require_apx_in_long_mode() {
+    let bytes = [0x62, 0xf4, 0x64, 0x18, 0xff, 0xf0];
+    assert!(InstDecoder::minimal().decode_slice(&bytes).is_err());
+    assert!(yaxpeax_x86::protected_mode::InstDecoder::default().decode_slice(&bytes).is_err());
+    assert!(yaxpeax_x86::real_mode::InstDecoder::default().decode_slice(&bytes).is_err());
+}
+
+#[cfg(feature = "behavior")]
+#[test]
+fn stack_pair_behavior_reports_registers_and_two_qwords() {
+    use yaxpeax_x86::long_mode::behavior::AccessVisitor;
+    use yaxpeax_x86::Access;
+
+    #[derive(Default)]
+    struct Accesses {
+        reads: Vec<RegSpec>,
+        writes: Vec<RegSpec>,
+        memory_reads: Vec<(Option<u64>, u32)>,
+        memory_writes: Vec<(Option<u64>, u32)>,
+    }
+
+    impl AccessVisitor for Accesses {
+        fn register_read(&mut self, reg: RegSpec) { self.reads.push(reg); }
+        fn register_write(&mut self, reg: RegSpec) { self.writes.push(reg); }
+        fn get_register(&mut self, reg: RegSpec) -> Option<u64> {
+            self.register_read(reg);
+            if reg == RegSpec::rsp() { Some(0x1000) } else { None }
+        }
+        fn memory_read(&mut self, address: Option<u64>, size: u32) {
+            self.memory_reads.push((address, size));
+        }
+        fn memory_write(&mut self, address: Option<u64>, size: u32) {
+            self.memory_writes.push((address, size));
+        }
+    }
+
+    let push = decode(&[0x62, 0xf4, 0x64, 0x18, 0xff, 0xf0]);
+    assert_eq!(push.behavior().operand_access(0), Some(Access::Read));
+    assert_eq!(push.behavior().operand_access(1), Some(Access::Read));
+    let mut accesses = Accesses::default();
+    push.behavior().visit_accesses(&mut accesses).unwrap();
+    assert_eq!(accesses.memory_writes, vec![(Some(0xff8), 8), (Some(0xff0), 8)]);
+    assert!(accesses.reads.contains(&RegSpec::rax()));
+    assert!(accesses.reads.contains(&RegSpec::rbx()));
+    assert!(accesses.reads.contains(&RegSpec::rsp()));
+    assert!(accesses.writes.contains(&RegSpec::rsp()));
+
+    let pop = decode(&[0x62, 0xf4, 0x64, 0x18, 0x8f, 0xc0]);
+    assert_eq!(pop.behavior().operand_access(0), Some(Access::Write));
+    assert_eq!(pop.behavior().operand_access(1), Some(Access::Write));
+    let mut accesses = Accesses::default();
+    pop.behavior().visit_accesses(&mut accesses).unwrap();
+    assert_eq!(accesses.memory_reads, vec![(Some(0x1000), 8), (Some(0x1008), 8)]);
+    assert!(accesses.writes.contains(&RegSpec::rax()));
+    assert!(accesses.writes.contains(&RegSpec::rbx()));
+    assert!(accesses.writes.contains(&RegSpec::rsp()));
 }
 
 #[test]
