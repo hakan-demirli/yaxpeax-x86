@@ -6018,11 +6018,11 @@ fn behavior_table_size_is_right() {
     /* KMOVW => */ GENERAL_W_R,
     /* KNOTW => */ GENERAL_W_R,
     /* KORW => */ GENERAL_W_R_R,
-    /* KORTESTW => */ GENERAL_W_R_R
+    /* KORTESTW => */ GENERAL_R_R
             .set_flags_access(Access::Write),
     /* KSHIFTLW => */ GENERAL_W_R_R,
     /* KSHIFTRW => */ GENERAL_W_R_R,
-    /* KTESTW => */ GENERAL_W_R_R
+    /* KTESTW => */ GENERAL_R_R
             .set_flags_access(Access::Write),
     /* KXNORW => */ GENERAL_W_R_R,
     /* KXORW => */ GENERAL_W_R_R,
@@ -6032,11 +6032,11 @@ fn behavior_table_size_is_right() {
     /* KMOVD => */ GENERAL_W_R,
     /* KNOTD => */ GENERAL_W_R,
     /* KORD => */ GENERAL_W_R_R,
-    /* KORTESTD => */ GENERAL_W_R_R
+    /* KORTESTD => */ GENERAL_R_R
             .set_flags_access(Access::Write),
     /* KSHIFTLD => */ GENERAL_W_R_R,
     /* KSHIFTRD => */ GENERAL_W_R_R,
-    /* KTESTD => */ GENERAL_W_R_R
+    /* KTESTD => */ GENERAL_R_R
             .set_flags_access(Access::Write),
     /* KXNORD => */ GENERAL_W_R_R,
     /* KXORD => */ GENERAL_W_R_R,
@@ -6046,11 +6046,11 @@ fn behavior_table_size_is_right() {
     /* KMOVQ => */ GENERAL_W_R,
     /* KNOTQ => */ GENERAL_W_R,
     /* KORQ => */ GENERAL_W_R_R,
-    /* KORTESTQ => */ GENERAL_W_R_R
+    /* KORTESTQ => */ GENERAL_R_R
             .set_flags_access(Access::Write),
     /* KSHIFTLQ => */ GENERAL_W_R_R,
     /* KSHIFTRQ => */ GENERAL_W_R_R,
-    /* KTESTQ => */ GENERAL_W_R_R
+    /* KTESTQ => */ GENERAL_R_R
             .set_flags_access(Access::Write),
     /* KXNORQ => */ GENERAL_W_R_R,
     /* KXORQ => */ GENERAL_W_R_R,

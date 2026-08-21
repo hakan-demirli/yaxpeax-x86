@@ -9,6 +9,7 @@ mod display;
 mod descriptions;
 mod evex_generated;
 mod evex_packed_shift_imm;
+mod vex_opmask;
 mod apx_map4;
 mod reuse_test;
 #[cfg(feature="behavior")]

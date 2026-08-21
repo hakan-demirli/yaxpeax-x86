@@ -150,6 +150,22 @@ macro_rules! gen_isa_settings {
                 <$opcode>::CTESTG) {
                 return if settings.apx() { Ok(()) } else { Err(<$decode_err>::InvalidOpcode) };
             }
+            if matches!(inst.opcode,
+                <$opcode>::KUNPCKBW | <$opcode>::KUNPCKWD | <$opcode>::KUNPCKDQ |
+                <$opcode>::KADDB | <$opcode>::KADDW | <$opcode>::KADDD | <$opcode>::KADDQ |
+                <$opcode>::KANDB | <$opcode>::KANDW | <$opcode>::KANDD | <$opcode>::KANDQ |
+                <$opcode>::KANDNB | <$opcode>::KANDNW | <$opcode>::KANDND | <$opcode>::KANDNQ |
+                <$opcode>::KMOVB | <$opcode>::KMOVW | <$opcode>::KMOVD | <$opcode>::KMOVQ |
+                <$opcode>::KNOTB | <$opcode>::KNOTW | <$opcode>::KNOTD | <$opcode>::KNOTQ |
+                <$opcode>::KORB | <$opcode>::KORW | <$opcode>::KORD | <$opcode>::KORQ |
+                <$opcode>::KORTESTB | <$opcode>::KORTESTW | <$opcode>::KORTESTD | <$opcode>::KORTESTQ |
+                <$opcode>::KSHIFTLB | <$opcode>::KSHIFTLW | <$opcode>::KSHIFTLD | <$opcode>::KSHIFTLQ |
+                <$opcode>::KSHIFTRB | <$opcode>::KSHIFTRW | <$opcode>::KSHIFTRD | <$opcode>::KSHIFTRQ |
+                <$opcode>::KTESTB | <$opcode>::KTESTW | <$opcode>::KTESTD | <$opcode>::KTESTQ |
+                <$opcode>::KXNORB | <$opcode>::KXNORW | <$opcode>::KXNORD | <$opcode>::KXNORQ |
+                <$opcode>::KXORB | <$opcode>::KXORW | <$opcode>::KXORD | <$opcode>::KXORQ) {
+                return if settings.avx512() { Ok(()) } else { Err(<$decode_err>::InvalidOpcode) };
+            }
             if inst.prefixes.evex().is_some() {
                 // TODO: this happens to be the set of features on a Zen 5 processor..
                 let avx512_baseline = settings.avx512_f()

@@ -16,14 +16,14 @@ use crate::long_mode::read_E_xmm;
 use crate::long_mode::read_E_ymm;
 use crate::long_mode::read_imm_unsigned;
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 enum VEXOpcodeMap {
     Map0F,
     Map0F38,
     Map0F3A,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 enum VEXOpcodePrefix {
     None,
     Prefix66,
@@ -103,6 +103,10 @@ enum VEXOperandCode {
     VCVT_Gq_Ed_xmm,
     BMI1_F3,
     MXCSR,
+    Kreg_KrmM_8, Kreg_KrmM_16, Kreg_KrmM_32, Kreg_KrmM_64,
+    KmemM_Kreg_8, KmemM_Kreg_16, KmemM_Kreg_32, KmemM_Kreg_64,
+    Kreg_Gpr32, Kreg_Gpr64, Gpr32_Kreg, Gpr64_Kreg,
+    Kreg_Vex_Krm, Kreg_Krm, Kreg_Krm_Imm8, Kreg_Krm_2op,
 }
 
 #[inline(always)]
@@ -1697,8 +1701,111 @@ fn read_vex_operands<
             instruction.operand_count = 4;
             Ok(())
         }
+        op @ VEXOperandCode::Kreg_KrmM_8 |
+        op @ VEXOperandCode::Kreg_KrmM_16 |
+        op @ VEXOperandCode::Kreg_KrmM_32 |
+        op @ VEXOperandCode::Kreg_KrmM_64 => {
+            if instruction.regs[3].num != 0 || instruction.prefixes.vex_unchecked().r() { return Err(DecodeError::InvalidOperand); }
+            let modrm = read_modrm(words)?;
+            instruction.regs[0] = RegSpec::mask((modrm >> 3) & 7);
+            let rm = read_E(words, instruction, modrm, RegisterBank::K, sink)?;
+            if rm == OperandSpec::RegMMM {
+                if instruction.prefixes.vex_unchecked().b() || instruction.regs[1].num >= 8 { return Err(DecodeError::InvalidOperand); }
+                instruction.regs[1].bank = RegisterBank::K;
+            } else {
+                instruction.mem_size = match op { VEXOperandCode::Kreg_KrmM_8 => 1, VEXOperandCode::Kreg_KrmM_16 => 2, VEXOperandCode::Kreg_KrmM_32 => 4, VEXOperandCode::Kreg_KrmM_64 => 8, _ => unreachable!() };
+            }
+            instruction.operands[0] = OperandSpec::RegRRR; instruction.operands[1] = rm; instruction.operand_count = 2; Ok(())
+        }
+        op @ VEXOperandCode::KmemM_Kreg_8 |
+        op @ VEXOperandCode::KmemM_Kreg_16 |
+        op @ VEXOperandCode::KmemM_Kreg_32 |
+        op @ VEXOperandCode::KmemM_Kreg_64 => {
+            if instruction.regs[3].num != 0 || instruction.prefixes.vex_unchecked().r() { return Err(DecodeError::InvalidOperand); }
+            let modrm = read_modrm(words)?; if modrm & 0xc0 == 0xc0 { return Err(DecodeError::InvalidOperand); }
+            instruction.regs[0] = RegSpec::mask((modrm >> 3) & 7);
+            let mem = read_E(words, instruction, modrm, RegisterBank::K, sink)?;
+            instruction.mem_size = match op { VEXOperandCode::KmemM_Kreg_8 => 1, VEXOperandCode::KmemM_Kreg_16 => 2, VEXOperandCode::KmemM_Kreg_32 => 4, VEXOperandCode::KmemM_Kreg_64 => 8, _ => unreachable!() };
+            instruction.operands[0] = mem; instruction.operands[1] = OperandSpec::RegRRR; instruction.operand_count = 2; Ok(())
+        }
+        op @ VEXOperandCode::Kreg_Gpr32 | op @ VEXOperandCode::Kreg_Gpr64 => {
+            if instruction.regs[3].num != 0 || instruction.prefixes.vex_unchecked().r() { return Err(DecodeError::InvalidOperand); }
+            let modrm = read_modrm(words)?; if modrm & 0xc0 != 0xc0 { return Err(DecodeError::InvalidOperand); }
+            instruction.regs[0] = RegSpec::mask((modrm >> 3) & 7);
+            let bank = if let VEXOperandCode::Kreg_Gpr64 = op { RegisterBank::Q } else { RegisterBank::D };
+            let src = read_E(words, instruction, modrm, bank, sink)?;
+            instruction.operands[0] = OperandSpec::RegRRR; instruction.operands[1] = src; instruction.operand_count = 2; Ok(())
+        }
+        op @ VEXOperandCode::Gpr32_Kreg | op @ VEXOperandCode::Gpr64_Kreg => {
+            if instruction.regs[3].num != 0 || instruction.prefixes.vex_unchecked().b() { return Err(DecodeError::InvalidOperand); }
+            let modrm = read_modrm(words)?; if modrm & 0xc0 != 0xc0 { return Err(DecodeError::InvalidOperand); }
+            let bank = if let VEXOperandCode::Gpr64_Kreg = op { RegisterBank::Q } else { RegisterBank::D };
+            instruction.regs[0] = RegSpec::from_parts((modrm >> 3) & 7, instruction.prefixes.vex_unchecked().r(), bank);
+            instruction.regs[1] = RegSpec::mask(modrm & 7);
+            instruction.operands[0] = OperandSpec::RegRRR; instruction.operands[1] = OperandSpec::RegMMM; instruction.operand_count = 2; Ok(())
+        }
+        VEXOperandCode::Kreg_Vex_Krm => {
+            if instruction.prefixes.vex_unchecked().r() || instruction.prefixes.vex_unchecked().b() || instruction.regs[3].num >= 8 { return Err(DecodeError::InvalidOperand); }
+            let modrm = read_modrm(words)?; if modrm & 0xc0 != 0xc0 { return Err(DecodeError::InvalidOperand); }
+            instruction.regs[0] = RegSpec::mask((modrm >> 3) & 7); instruction.regs[1] = RegSpec::mask(modrm & 7); instruction.regs[3].bank = RegisterBank::K;
+            instruction.operands[0] = OperandSpec::RegRRR; instruction.operands[1] = OperandSpec::RegVex; instruction.operands[2] = OperandSpec::RegMMM; instruction.operand_count = 3; Ok(())
+        }
+        VEXOperandCode::Kreg_Krm | VEXOperandCode::Kreg_Krm_Imm8 | VEXOperandCode::Kreg_Krm_2op => {
+            if instruction.regs[3].num != 0 || instruction.prefixes.vex_unchecked().r() || instruction.prefixes.vex_unchecked().b() { return Err(DecodeError::InvalidOperand); }
+            let modrm = read_modrm(words)?; if modrm & 0xc0 != 0xc0 { return Err(DecodeError::InvalidOperand); }
+            instruction.regs[0] = RegSpec::mask((modrm >> 3) & 7); instruction.regs[1] = RegSpec::mask(modrm & 7);
+            instruction.operands[0] = OperandSpec::RegRRR; instruction.operands[1] = OperandSpec::RegMMM;
+            if let VEXOperandCode::Kreg_Krm_Imm8 = operand_code { instruction.imm = read_imm_unsigned(words, 1)?; instruction.operands[2] = OperandSpec::ImmU8; instruction.operand_count = 3; } else { instruction.operand_count = 2; }
+            Ok(())
+        }
 
     }
+}
+
+fn read_vex_opmask_instruction(opcode_map: VEXOpcodeMap, p: VEXOpcodePrefix, opc: u8, instruction: &Instruction) -> Result<Option<(Opcode, VEXOperandCode)>, DecodeError> {
+    let l = instruction.prefixes.vex_unchecked().l();
+    let w = instruction.prefixes.vex_unchecked().w();
+    let decoded = match (opcode_map, p, opc) {
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x41) if l => (if w { Opcode::KANDQ } else { Opcode::KANDW }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x42) if l => (if w { Opcode::KANDNQ } else { Opcode::KANDNW }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x44) if !l => (if w { Opcode::KNOTQ } else { Opcode::KNOTW }, VEXOperandCode::Kreg_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x45) if l => (if w { Opcode::KORQ } else { Opcode::KORW }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x46) if l => (if w { Opcode::KXNORQ } else { Opcode::KXNORW }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x47) if l => (if w { Opcode::KXORQ } else { Opcode::KXORW }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x4a) if l => (if w { Opcode::KADDQ } else { Opcode::KADDW }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x4b) if l => (if w { Opcode::KUNPCKDQ } else { Opcode::KUNPCKWD }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x90) if !l => (if w { Opcode::KMOVQ } else { Opcode::KMOVW }, if w { VEXOperandCode::Kreg_KrmM_64 } else { VEXOperandCode::Kreg_KrmM_16 }),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x91) if !l => (if w { Opcode::KMOVQ } else { Opcode::KMOVW }, if w { VEXOperandCode::KmemM_Kreg_64 } else { VEXOperandCode::KmemM_Kreg_16 }),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x92) if !l && !w => (Opcode::KMOVW, VEXOperandCode::Kreg_Gpr32),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x93) if !l && !w => (Opcode::KMOVW, VEXOperandCode::Gpr32_Kreg),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x98) if !l => (if w { Opcode::KORTESTQ } else { Opcode::KORTESTW }, VEXOperandCode::Kreg_Krm_2op),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x99) if !l => (if w { Opcode::KTESTQ } else { Opcode::KTESTW }, VEXOperandCode::Kreg_Krm_2op),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x41) if l => (if w { Opcode::KANDD } else { Opcode::KANDB }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x42) if l => (if w { Opcode::KANDND } else { Opcode::KANDNB }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x44) if !l => (if w { Opcode::KNOTD } else { Opcode::KNOTB }, VEXOperandCode::Kreg_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x45) if l => (if w { Opcode::KORD } else { Opcode::KORB }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x46) if l => (if w { Opcode::KXNORD } else { Opcode::KXNORB }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x47) if l => (if w { Opcode::KXORD } else { Opcode::KXORB }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x4a) if l => (if w { Opcode::KADDD } else { Opcode::KADDB }, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x4b) if l && !w => (Opcode::KUNPCKBW, VEXOperandCode::Kreg_Vex_Krm),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x90) if !l => (if w { Opcode::KMOVD } else { Opcode::KMOVB }, if w { VEXOperandCode::Kreg_KrmM_32 } else { VEXOperandCode::Kreg_KrmM_8 }),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x91) if !l => (if w { Opcode::KMOVD } else { Opcode::KMOVB }, if w { VEXOperandCode::KmemM_Kreg_32 } else { VEXOperandCode::KmemM_Kreg_8 }),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x92) if !l && !w => (Opcode::KMOVB, VEXOperandCode::Kreg_Gpr32),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x93) if !l && !w => (Opcode::KMOVB, VEXOperandCode::Gpr32_Kreg),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x98) if !l => (if w { Opcode::KORTESTD } else { Opcode::KORTESTB }, VEXOperandCode::Kreg_Krm_2op),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x99) if !l => (if w { Opcode::KTESTD } else { Opcode::KTESTB }, VEXOperandCode::Kreg_Krm_2op),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::PrefixF2, 0x92) if !l => (if w { Opcode::KMOVQ } else { Opcode::KMOVD }, if w { VEXOperandCode::Kreg_Gpr64 } else { VEXOperandCode::Kreg_Gpr32 }),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::PrefixF2, 0x93) if !l => (if w { Opcode::KMOVQ } else { Opcode::KMOVD }, if w { VEXOperandCode::Gpr64_Kreg } else { VEXOperandCode::Gpr32_Kreg }),
+        (VEXOpcodeMap::Map0F3A, VEXOpcodePrefix::Prefix66, 0x30) if !l => (if w { Opcode::KSHIFTRW } else { Opcode::KSHIFTRB }, VEXOperandCode::Kreg_Krm_Imm8),
+        (VEXOpcodeMap::Map0F3A, VEXOpcodePrefix::Prefix66, 0x31) if !l => (if w { Opcode::KSHIFTRQ } else { Opcode::KSHIFTRD }, VEXOperandCode::Kreg_Krm_Imm8),
+        (VEXOpcodeMap::Map0F3A, VEXOpcodePrefix::Prefix66, 0x32) if !l => (if w { Opcode::KSHIFTLW } else { Opcode::KSHIFTLB }, VEXOperandCode::Kreg_Krm_Imm8),
+        (VEXOpcodeMap::Map0F3A, VEXOpcodePrefix::Prefix66, 0x33) if !l => (if w { Opcode::KSHIFTLQ } else { Opcode::KSHIFTLD }, VEXOperandCode::Kreg_Krm_Imm8),
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x41..=0x4b) | (VEXOpcodeMap::Map0F, VEXOpcodePrefix::None, 0x90..=0x99) |
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x41..=0x4b) | (VEXOpcodeMap::Map0F, VEXOpcodePrefix::Prefix66, 0x90..=0x99) |
+        (VEXOpcodeMap::Map0F, VEXOpcodePrefix::PrefixF2, 0x92..=0x93) | (VEXOpcodeMap::Map0F3A, VEXOpcodePrefix::Prefix66, 0x30..=0x33) => return Err(DecodeError::InvalidOpcode),
+        _ => return Ok(None),
+    };
+    Ok(Some(decoded))
 }
 
 #[inline(never)]
@@ -1717,7 +1824,7 @@ fn read_vex_instruction<
 //    println!("w? {}", instruction.prefixes.vex_unchecked().w());
 
     // several combinations simply have no instructions. check for those first.
-    let (opcode, operand_code) = match opcode_map {
+    let (opcode, operand_code) = if let Some(decoded) = read_vex_opmask_instruction(opcode_map, p, opc, instruction)? { decoded } else { match opcode_map {
         VEXOpcodeMap::Map0F => {
             match p {
                 VEXOpcodePrefix::None => {
@@ -2903,7 +3010,7 @@ fn read_vex_instruction<
                 return Err(DecodeError::InvalidOpcode);
             }
         }
-    };
+    }};
     instruction.opcode = opcode;
 
     sink.record(
